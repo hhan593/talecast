@@ -20,11 +20,13 @@ TaleCast 是在移动端对这些创意的**全新实现**：不复用 CastGlean
 - **人工保护**：确认过的角色身份、音色绑定不被模型建议覆盖
 - **幂等与可恢复**：命令带回执，生成任务按段持久化缓存，重试不重复请求
 
-## 当前状态（v0.21.1，2026-11-22）
+## 当前状态（v0.21.2，2026-11-29）
 
-**已发版**。最新版本 [v0.21.1 正式版](https://github.com/hhan593/talecast/releases/tag/v0.21.1)（非预发行），附带可直接安装的 Android APK 与 `SHA256SUMS`。`app.json` 与 `package.json` 版本均为 `0.21.1`，`main` 与 `origin/main` 同步。
+**已发版**。最新版本 [v0.21.2 正式版](https://github.com/hhan593/talecast/releases/tag/v0.21.2)（非预发行），附带可直接安装的 Android APK 与 `SHA256SUMS`。`app.json` 与 `package.json` 版本均为 `0.21.2`，`main` 与 `origin/main` 同步。
 
-质量门（本地 + CI 双重执行）：`pnpm typecheck` 0 错误；`pnpm test` 261 项全绿（40 个测试文件）；`src/architecture.test.ts` 4 条守卫（3 条依赖方向 + 1 条原生补丁保留）；`pnpm lint` 0 错误（69 条 React Compiler 观察项，规则已降级记录、不阻塞门禁）。[CI](.github/workflows/ci.yml) 在 push/PR 上跑 typecheck + test + lint，[release.yml](.github/workflows/release.yml) 在 tag 上构建并发布 APK（版本号与 `android.versionCode` 由 tag 注入）。
+本轮为 Impeccable UI 评审批次：目录行内状态点 + 行内生成钮 + 长按 ActionSheet（#130）、非阻塞 toast 与平滑进度（#131）、音色试听波形 + 当前绑定标识（#132 #133）、加固包（#134）、预生成窗口 1 章 → 后 10 章串行队列（#142）。已知问题：#147 阅读器工具栏按钮疑似不可达（P0，待真机复核）、#146 预生成后台任务对目录行不可见。
+
+质量门（本地 + CI 双重执行）：`pnpm typecheck` 0 错误；`pnpm test` 262 项全绿（40 个测试文件）；`src/architecture.test.ts` 5 条守卫（4 条依赖方向 + 1 条原生补丁保留）；`pnpm lint` 0 错误（90 条警告：React Compiler 家族观察项 + 少量常规项，规则已降级记录、不阻塞门禁）。[CI](.github/workflows/ci.yml) 在 push/PR 上跑 typecheck + test + lint，[release.yml](.github/workflows/release.yml) 在 tag 上构建并发布 APK（版本号与 `android.versionCode` 由 tag 注入）。
 
 ### 功能里程碑
 
@@ -39,7 +41,8 @@ TaleCast 是在移动端对这些创意的**全新实现**：不复用 CastGlean
 - [x] **v0.17.0–v0.17.2**：TXT 导入编码放宽（BOM 优先 + 自动识别 + 手动指定）、Edge TTS 迁移 Sec-MS-GEC v2 令牌（音色列表恢复）、内置离线音色兜底 + 旁白自动绑定（不再要求先跑 LLM 抽取）、i18n 架构修复与全量英文化
 - [x] **v0.18.0–v0.18.1**：阅读器设置面板重构（底部四 Tab：目录/进度/排版/听书，顶栏瘦身）、书架常驻搜索框；点正文显隐工具条、安全区与分页高度修正
 - [x] **v0.19.0–v0.19.1**：阅读器面板重构（#64）——顶栏单行 / 底栏翻页行 + 目录·书签·夜间·设置四入口进流、底部升起设置面板（亮度·护眼·字号·背景色点·翻页动画）、听书改悬浮球；顺带修复 `reading_state` 违反 NOT NULL 导致阅读位置/模式/字号从未落库
-- [x] **v0.20.0（当前）**：UX 体验批次（#59–#66 全闭环）——专属应用图标（#59）、书架左抽屉（#62）、导入 TXT 静默化（#63）、详情页精简 + 右侧抽屉（#65）、设置页四组分区重构（#60）、助手对话式 UI 重做（#66）、书源导入分析界面（#61）、App 内更新检查（#58 P1）；阅读器滚动模式收尾——尾部空白全区域可点 + 段级位置恢复（#64）
+- [x] **v0.20.0**：UX 体验批次（#59–#66 全闭环）——专属应用图标（#59）、书架左抽屉（#62）、导入 TXT 静默化（#63）、详情页精简 + 右侧抽屉（#65）、设置页四组分区重构（#60）、助手对话式 UI 重做（#66）、书源导入分析界面（#61）、App 内更新检查（#58 P1）；阅读器滚动模式收尾——尾部空白全区域可点 + 段级位置恢复（#64）
+- [x] **v0.21.0–v0.21.2**：听书面板旁白音色即选即绑（#124）、站内下载安装 APK + SHA256 校验（#85）、错误文案错误码化双语表（#82）、Impeccable UI 评审批次——目录行内状态/行内生成/长按 ActionSheet（#130）、toast + 平滑进度 + 完成时刻（#131）、音色试听波形 + 绑定标识（#132）、tab 朱砂 + 术语清扫（#133）、加固包 7 项（#134）、预生成窗口 1 章 → 后 10 章串行队列（#142）
 
 ### 已发布版本
 
@@ -82,6 +85,7 @@ TaleCast 是在移动端对这些创意的**全新实现**：不复用 CastGlean
 | v0.20.8 | 抽屉 % 位移 × 原生驱动失效修复：Android 隐形拦截点击（#121） |
 | v0.21.0 | 听书面板旁白音色切换：即选即绑 + 重新生成自动生效（#124） |
 | v0.21.1 | 站内下载安装 APK（#85 P2）+ 错误文案双语化（#82） |
+| v0.21.2 | UI 评审批次：行内生成/ActionSheet/toast/音色试听 + pregen 10 章 |
 
 全部 Release 见 [GitHub Releases](https://github.com/hhan593/talecast/releases)。
 
@@ -128,9 +132,8 @@ xcodebuild -workspace TaleCast.xcworkspace -scheme TaleCast -configuration Relea
 
 ## 已知限制
 
-- **iOS 构建需 Xcode 26+ / Swift 6.2**：Expo SDK 58 的 `expo-modules-jsi` 硬要求；本机 Xcode 16.3（Swift 6.1）无法构建，模拟器/真机包未产出。
+- **iOS 构建未打通（[issue #86](https://github.com/hhan593/talecast/issues/86)）**：`pod install` 在本机 Xcode 16.3 已通过，失败点定位到 `ExpoModulesJSI` xcframework 构建脚本阶段（疑网络/环境因素，非 Swift 工具链）；Android 为当前唯一发布端。
 - **Web 预览不支持播放**：`react-native-track-player` 为原生模块，Web 端走 noop player，仅可用于 UI 预览。
-- **真机最小化验证待用户执行**：P0–P4 的实机验收（双端启动、数据持久化、后台播放、密钥存储）尚未由用户在本机确认。
 
 ## 技术栈（概览）
 

@@ -20,6 +20,32 @@ describe('detectChapterHeadingsInText', () => {
     const text = '他想起第一章节考试的事\n第一章还没写到\n这是第二章的内容\n';
     expect(detectChapterHeadingsInText(text)).toEqual([]);
   });
+
+  it('网文常见变体：冒号式标题、大写数字、万位序号、卷行（用户实报几千章只识 4 章的根因）', () => {
+    const text = [
+      '第一章：重逢',
+      '第2章：别离',
+      '第壹佰零三章 归来',
+      '第一万零二章 千里之行',
+      '第一卷',
+    ].join('\n');
+    expect(detectChapterHeadingsInText(text).map((h) => h.title)).toEqual([
+      '第一章：重逢',
+      '第2章：别离',
+      '第壹佰零三章 归来',
+      '第一万零二章 千里之行',
+      '第一卷',
+    ]);
+  });
+
+  it('括号装饰：整行包裹与只包标题两种形态，装饰不进标题', () => {
+    const text = '【第一章】开局\n「第二章 转折」\n〖第三章 修炼〗\n';
+    expect(detectChapterHeadingsInText(text).map((h) => h.title)).toEqual([
+      '第一章 开局',
+      '第二章 转折',
+      '第三章 修炼',
+    ]);
+  });
 });
 
 describe('buildChapterDrafts / buildInitialChapterDrafts', () => {
