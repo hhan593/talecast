@@ -297,12 +297,14 @@ export default function ProjectWorkbenchScreen() {
   );
 
   // 完成时刻（issue #131）：进入 done 的瞬间 toast 庆祝，替代无声的文字变化（peak-end）；
-  // 同时把该章记入已生成表并持久化（issue #130 目录状态点数据源）
+  // 同时把该章记入已生成表并持久化（issue #130 目录状态点数据源）。
+  // progress 仅由 watch() 在本会话 start/retry 后置入——缓存复用秒完成的任务首观察即 done，
+  // 也算翻转（守卫只挡 done→done 的重复轮询，不挡首观察）。
   const prevJobStatus = useRef<string | null>(null);
   useEffect(() => {
     const status = generation.progress?.status ?? null;
     const doneChapterId = generation.progress?.chapterId ?? null;
-    if (prevJobStatus.current !== null && prevJobStatus.current !== 'done' && status === 'done' && doneChapterId) {
+    if (prevJobStatus.current !== 'done' && status === 'done' && doneChapterId) {
       setToastMsg(t('workbench.jobDoneToast'));
       setAudioDone((prev) => {
         if (prev[doneChapterId]) return prev;
