@@ -17,7 +17,9 @@ import { VolumeManager } from 'react-native-volume-manager';
 import { AssistantView } from '@/components/workbench/assistant-view';
 import { EditDialog } from '@/components/edit-dialog';
 import { SideDrawer } from '@/components/side-drawer';
+import { SmoothProgressBar } from '@/components/workbench/progress-bar';
 import { MARGINS, ReaderView, type HighlightRange, type ReaderBookmark } from '@/components/workbench/reader-view';
+import { Toast } from '@/components/toast';
 import { useAnnotations } from '@/hooks/use-annotations';
 import { useAssistant } from '@/hooks/use-assistant';
 import { useBookSearch } from '@/hooks/use-book-search';
@@ -52,6 +54,7 @@ export default function ProjectWorkbenchScreen() {
   const bookmarks = useBookmarks(projectId);
   const annotations = useAnnotations(projectId);
   const [longPressRange, setLongPressRange] = useState<{ start: number; end: number } | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
   const bookSearch = useBookSearch(projectId);
   const [view, setView] = useState<'chapters' | 'reader' | 'assistant'>('chapters');
   const [readerMode, setReaderMode] = useState<'scroll' | 'paged'>('scroll');
@@ -276,18 +279,27 @@ export default function ProjectWorkbenchScreen() {
     [chapters],
   );
 
-  // 听书发起（悬浮球/两处抽屉共用）：失败弹窗透出原因 + 一键「生成本章」（issue #89/#99）
+  // 听书发起（悬浮球/两处抽屉共用）：成功走非阻塞 toast（issue #131，启动是正向时刻不该打断），
+  // 失败保留系统 Alert 透出原因
   const startGenerationAlert = useCallback(
     (chapterId: string) => {
       void generation.start(chapterId).then((result) => {
-        Alert.alert(
-          t('workbench.generateChapter'),
-          result.ok ? t('workbench.generateStarted') : result.error.message,
-        );
+        if (result.ok) setToastMsg(t('workbench.generateStarted'));
+        else Alert.alert(t('workbench.generateChapter'), result.error.message);
       });
     },
     [generation, t],
   );
+
+  // 完成时刻（issue #131）：进入 done 的瞬间 toast 庆祝，替代无声的文字变化（peak-end）
+  const prevJobStatus = useRef<string | null>(null);
+  useEffect(() => {
+    const status = generation.progress?.status ?? null;
+    if (prevJobStatus.current !== null && prevJobStatus.current !== 'done' && status === 'done') {
+      setToastMsg(t('workbench.jobDoneToast'));
+    }
+    prevJobStatus.current = status;
+  }, [generation.progress?.status, generation.progress, t]);
   const playWithAlert = useCallback(
     (chapterId: string) => {
       void playback.playChapter(chapterId).then((result) => {
@@ -846,12 +858,7 @@ export default function ProjectWorkbenchScreen() {
               </Pressable>
             ) : null}
           </View>
-          <View className="mt-2 h-2 rounded-full bg-raised dark:bg-card-night">
-            <View
-              className="h-2 rounded-full bg-accent"
-              style={{ width: `${Math.round((generation.progress.progress / Math.max(generation.progress.totalSegments, 1)) * 100)}%` }}
-            />
-          </View>
+          <SmoothProgressBar progress={generation.progress.progress} total={generation.progress.totalSegments} />
           <Text className="mt-2 text-xs text-muted dark:text-muted-night" numberOfLines={3}>
             {generation.progress.error ?? t('workbench.jobProgress', { progress: generation.progress.progress, total: generation.progress.totalSegments })}
           </Text>
@@ -1187,6 +1194,9 @@ export default function ProjectWorkbenchScreen() {
           },
         })}
       </SideDrawer>
+
+      {/* 非阻塞反馈浮层（issue #131）：生成启动/完成等正向时刻不再打断 */}
+      <Toast message={toastMsg} onDone={() => setToastMsg(null)} />
     </View>
   );
 }
