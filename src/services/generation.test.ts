@@ -328,7 +328,7 @@ describe('v0.8.0 章节预生成', () => {
     const chapters = await s.library.listChapters('p1');
     expect(chapters.length).toBeGreaterThanOrEqual(2);
 
-    await s.generation.pregenNextChapter('p1', chapters[0].id);
+    await s.generation.pregenUpcomingChapters('p1', chapters[0].id);
     await new Promise((resolve) => setTimeout(resolve, 20));
 
     const jobs = await s.generation.listJobsByChapter('p1', chapters[1].id);
@@ -347,7 +347,7 @@ describe('v0.8.0 章节预生成', () => {
     });
     expect(started.ok).toBe(true);
 
-    await s.generation.pregenNextChapter('p1', chapters[0].id);
+    await s.generation.pregenUpcomingChapters('p1', chapters[0].id);
     await new Promise((resolve) => setTimeout(resolve, 20));
 
     const jobs = await s.generation.listJobsByChapter('p1', chapters[1].id);
@@ -360,7 +360,7 @@ describe('v0.8.0 章节预生成', () => {
     s.settings.map.set('auto-pregen-next', 'false');
     const chapters = await s.library.listChapters('p1');
 
-    await s.generation.pregenNextChapter('p1', chapters[0].id);
+    await s.generation.pregenUpcomingChapters('p1', chapters[0].id);
     await new Promise((resolve) => setTimeout(resolve, 20));
 
     const jobs = await s.generation.listJobsByChapter('p1', chapters[1].id);
@@ -372,10 +372,47 @@ describe('v0.8.0 章节预生成', () => {
     await bindNarrator(s);
     const chapters = await s.library.listChapters('p1');
     const last = chapters[chapters.length - 1];
-    await expect(s.generation.pregenNextChapter('p1', last.id)).resolves.toBeUndefined();
+    await expect(s.generation.pregenUpcomingChapters('p1', last.id)).resolves.toBeUndefined();
     const jobs = await s.generation.listJobsByChapter('p1', chapters[0].id);
     expect(jobs.length).toBe(0);
   });
+
+  /** 12 章样本：验证窗口深度恰好 10（第 12 章不入队） */
+  const twelveChapterSample = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二']
+    .map((n, i) => `第${n}章 标题${i + 1}\n夜里落了细雨，屋檐下的灯忽明忽暗。`)
+    .join('\n');
+
+  it('预生成窗口铺满后 10 章且队列去重（issue #142）', async () => {
+    const s = await setupWithImport(twelveChapterSample);
+    await bindNarrator(s);
+    const chapters = await s.library.listChapters('p1');
+    expect(chapters.length).toBe(12);
+
+    await s.generation.pregenUpcomingChapters('p1', chapters[0].id);
+    // 队列去重：重复触发不重复入队（此时泵在跑，重扫到的章节已在队）
+    await s.generation.pregenUpcomingChapters('p1', chapters[0].id);
+
+    // 串行泵逐章完成：窗口内 10 章最终各有恰 1 个任务
+    const deadline = Date.now() + 15000;
+    let withJobs = 0;
+    while (Date.now() < deadline) {
+      const counts = await Promise.all(
+        chapters.slice(1, 11).map((c) => s.generation.listJobsByChapter('p1', c.id)),
+      );
+      withJobs = counts.filter((jobs) => jobs.length > 0).length;
+      if (withJobs === 10) break;
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+    expect(withJobs).toBe(10);
+    // 深度恰好 10：窗口外第 12 章不入队
+    const outside = await s.generation.listJobsByChapter('p1', chapters[11].id);
+    expect(outside.length).toBe(0);
+    // 去重生效：每章恰一个任务
+    for (const c of chapters.slice(1, 11)) {
+      const jobs = await s.generation.listJobsByChapter('p1', c.id);
+      expect(jobs.length).toBe(1);
+    }
+  }, 20000);
 });
 
 describe('v0.9.0 对话分声', () => {
