@@ -707,10 +707,13 @@ export default function ProjectWorkbenchScreen() {
         onOpenDrawer={() => setReaderDrawerOpen(true)}
         onOpenCatalog={() => setCatalogDrawerOpen(true)}
         narratorVoiceName={bookVoices.voiceName(bookVoices.narratorBinding?.voiceId ?? null)}
+        narratorVoiceId={bookVoices.narratorBinding?.voiceId ?? null}
         voices={bookVoices.voices}
         voicesRefreshing={bookVoices.busy}
         onRefreshVoices={() => void bookVoices.refreshVoices()}
         onPickNarratorVoice={(voiceId) => void bookVoices.bindNarrator(voiceId)}
+        onPreviewVoice={(voiceId) => void generation.previewVoice(voiceId)}
+        previewingVoiceId={generation.previewingVoiceId}
         onPlayChapter={() => playWithAlert(current.chapter.id)}
       />
       {/* 阅读器右侧抽屉（issue #90）：··· = 更多菜单；设置面板入口仍在底栏「设置」 */}
@@ -833,7 +836,6 @@ export default function ProjectWorkbenchScreen() {
             {project.title}
           </Text>
           <Text className="mt-1 text-xs text-muted dark:text-muted-night">
-            revision {project.revision}
             {library.source ? t('workbench.sourceSuffix', { name: library.source.filename }) : ''}
           </Text>
         </View>

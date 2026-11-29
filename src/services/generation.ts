@@ -435,6 +435,28 @@ export function createGenerationService(deps: GenerationDeps) {
       }
     },
 
+    /**
+     * 音色试听（issue #132）：固定样例文本直接合成指定音色，不读任何绑定——
+     * 修复「盲选→生成→听→再改」赌博循环；文件按 声音维度的 text_hash 内容寻址缓存，
+     * 同一音色第二次试听零请求。
+     */
+    async previewVoiceSample(command: { voiceId: string }): Promise<Result<{ filePath: string }>> {
+      const sampleText = '你好，这里是 TaleCast 音色试听。用一段熟悉的句子，听听它讲你的故事。';
+      const textHash = sha256Text(`voice-sample:${command.voiceId}`);
+      const existingPath = deps.audioFileStore.pathFor(textHash);
+      if (await deps.audioFileStore.exists(textHash)) return ok({ filePath: existingPath });
+      try {
+        const audio = await deps.ttsGateway.synthesize({ text: sampleText, voiceId: command.voiceId });
+        const filePath = await deps.audioFileStore.write(textHash, audio);
+        await deps.requestLogRepository.log('tts', true, textHash.slice(0, 16));
+        return ok({ filePath });
+      } catch (error) {
+        const message = errorMessage(error);
+        await deps.requestLogRepository.log('tts', false, message.slice(0, 200));
+        return errError('previewFailed', { reason: message });
+      }
+    },
+
     async getProgress(jobId: string): Promise<GenerationProgress | null> {
       const job = await deps.generationStore.getJob(jobId);
       if (!job) return null;

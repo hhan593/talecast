@@ -1,14 +1,50 @@
-import { useMemo, useState } from 'react';
-import { FlatList, Modal, Pressable, Text, TextInput, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, FlatList, Modal, Pressable, Text, TextInput, View } from 'react-native';
 
 import type { VoiceRecord } from '@/domain/types';
 import { useI18n } from '@/hooks/use-i18n';
+
+/** 试听波形（issue #132，reactbits Waves 理念产品化）：三根正弦柱随预览态跳动 */
+function WaveBars() {
+  const anim = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(anim, { toValue: 1, duration: 320, useNativeDriver: true }),
+        Animated.timing(anim, { toValue: 0, duration: 320, useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [anim]);
+  return (
+    <View className="flex-row items-end gap-0.5">
+      {[0, 1, 2].map((i) => (
+        <Animated.View
+          key={i}
+          className="h-3.5 w-0.5 rounded-full bg-accent"
+          style={{
+            transform: [
+              { scaleY: anim.interpolate({ inputRange: [0, 1], outputRange: i === 1 ? [0.4, 1] : [1, 0.4] }) },
+            ],
+          }}
+        />
+      ))}
+    </View>
+  );
+}
 
 export function VoicePickerSheet(props: {
   visible: boolean;
   title: string;
   voices: VoiceRecord[];
   refreshing?: boolean;
+  /** 当前绑定音色：行内打勾 + 高亮底（issue #132，修「不知道现在用的是哪个」） */
+  selectedVoiceId?: string | null;
+  /** 行内试听：传入即显示播放钮；预览中该行显示跳动波形 */
+  onPreview?: (voice: VoiceRecord) => void;
+  previewingVoiceId?: string | null;
   onSelect: (voice: VoiceRecord) => void;
   onClose: () => void;
   onRefresh?: () => void;
@@ -49,24 +85,54 @@ export function VoicePickerSheet(props: {
             ) : null}
           </View>
           <FlatList
-            className="px-4 py-2"
+            className="px-3 py-2"
             data={filtered}
             keyExtractor={(item) => item.voiceId}
-            renderItem={({ item }) => (
-              <Pressable
-                className="border-b border-line py-3 dark:border-line-night"
-                onPress={() => {
-                  props.onSelect(item);
-                  props.onClose();
-                }}
-              >
-                <Text className="font-semibold text-ink dark:text-ink-night">{item.name}</Text>
-                <Text className="mt-0.5 text-xs text-faint">{item.voiceId}</Text>
-                {item.description ? (
-                  <Text className="mt-0.5 text-xs text-muted dark:text-muted-night">{item.description}</Text>
-                ) : null}
-              </Pressable>
-            )}
+            renderItem={({ item }) => {
+              const selected = props.selectedVoiceId === item.voiceId;
+              const previewing = props.previewingVoiceId === item.voiceId;
+              return (
+                <View
+                  className={`mb-1 flex-row items-center gap-1 rounded-xl py-1 pl-2 pr-1 ${
+                    selected ? 'bg-accent-soft dark:bg-accent-nightsoft' : ''
+                  }`}
+                >
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${item.name}${selected ? `, ${t('characters.currentVoice')}` : ''}`}
+                    className="flex-1 flex-row items-center gap-2 py-1.5"
+                    onPress={() => {
+                      props.onSelect(item);
+                      props.onClose();
+                    }}
+                  >
+                    {selected ? (
+                      <Ionicons name="checkmark-circle" size={16} color="#B5442D" />
+                    ) : null}
+                    <View className="flex-1">
+                      <Text className="font-semibold text-ink dark:text-ink-night">{item.name}</Text>
+                      <Text className="mt-0.5 text-[10px] text-faint">{item.voiceId}</Text>
+                      {item.description ? (
+                        <Text className="mt-0.5 text-xs text-muted dark:text-muted-night" numberOfLines={1}>
+                          {item.description}
+                        </Text>
+                      ) : null}
+                    </View>
+                  </Pressable>
+                  {props.onPreview ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`${t('voices.preview')}：${item.name}`}
+                      className="h-9 w-9 items-center justify-center rounded-lg"
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      onPress={() => props.onPreview?.(item)}
+                    >
+                      {previewing ? <WaveBars /> : <Ionicons name="volume-high-outline" size={18} color="#B5442D" />}
+                    </Pressable>
+                  ) : null}
+                </View>
+              );
+            }}
             ListEmptyComponent={
               <View className="items-center py-10">
                 <Text className="text-center text-sm text-muted dark:text-muted-night">

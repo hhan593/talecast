@@ -6,6 +6,7 @@ import { VoicePickerSheet } from '@/components/voice-picker-sheet';
 import { EditDialog } from '@/components/edit-dialog';
 import { characterProfileText } from '@/domain/character';
 import { useCharacters } from '@/hooks/use-characters';
+import { useGeneration } from '@/hooks/use-generation';
 import { useI18n } from '@/hooks/use-i18n';
 import type { StringKey } from '@/i18n';
 
@@ -27,6 +28,7 @@ export default function CharacterDetailScreen() {
   const projectId = params.id;
   const router = useRouter();
   const characters = useCharacters(projectId);
+  const generation = useGeneration(projectId);
   const { t } = useI18n();
   const [pickerVisible, setPickerVisible] = useState(false);
   const [renameVisible, setRenameVisible] = useState(false);
@@ -146,6 +148,9 @@ export default function CharacterDetailScreen() {
         voices={characters.voices}
         refreshing={characters.busy}
         onRefresh={() => void characters.refreshVoices()}
+        selectedVoiceId={binding?.voiceId ?? null}
+        onPreview={(voice) => void generation.previewVoice(voice.voiceId)}
+        previewingVoiceId={generation.previewingVoiceId}
         onSelect={(voice) => void characters.bindCharacter(character.id, voice.voiceId)}
         onClose={() => setPickerVisible(false)}
       />

@@ -208,12 +208,15 @@ export interface ReaderViewProps {
   onOpenDrawer(): void;
   /** 底栏「目录」：打开左侧章节抽屉（issue #94，不再用底部面板） */
   onOpenCatalog(): void;
-  /** 旁白音色（issue #124）：当前音色名 / 音色列表 / 列表刷新 / 选择即绑定 */
+  /** 旁白音色（issue #124）：当前音色名 / 音色列表 / 列表刷新 / 选择即绑定；#132 增试听与选中标识 */
   narratorVoiceName: string | null;
+  narratorVoiceId?: string | null;
   voices: VoiceRecord[];
   voicesRefreshing?: boolean;
   onRefreshVoices(): void;
   onPickNarratorVoice(voiceId: string): void;
+  onPreviewVoice?: (voiceId: string) => void;
+  previewingVoiceId?: string | null;
 }
 
 /** 翻页页渲染窗口：PagerView 不虚拟化，只渲染当前页 ±3 页（长章首屏速度） */
@@ -1665,6 +1668,9 @@ export function ReaderView(props: ReaderViewProps) {
         voices={props.voices}
         refreshing={props.voicesRefreshing}
         onRefresh={() => props.onRefreshVoices()}
+        selectedVoiceId={props.narratorVoiceId ?? null}
+        onPreview={props.onPreviewVoice ? (voice) => props.onPreviewVoice?.(voice.voiceId) : undefined}
+        previewingVoiceId={props.previewingVoiceId ?? null}
         onSelect={(voice) => {
           setVoicePickerOpen(false);
           props.onPickNarratorVoice(voice.voiceId);

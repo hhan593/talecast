@@ -238,7 +238,7 @@ export default function BookshelfScreen() {
                 </Text>
               ) : null}
               <Text className="mt-1 text-xs text-muted dark:text-muted-night">
-                revision {item.revision} · {new Date(item.updatedAt).toLocaleString(locale === 'en' ? 'en-US' : 'zh-CN')}
+                {new Date(item.updatedAt).toLocaleString(locale === 'en' ? 'en-US' : 'zh-CN')}
               </Text>
             </Pressable>
           ) : (
@@ -265,9 +265,6 @@ export default function BookshelfScreen() {
               </View>
               <Text className="mt-2 font-serif text-xs font-semibold text-ink dark:text-ink-night" numberOfLines={1}>
                 {item.title}
-              </Text>
-              <Text className="mt-0.5 text-[10px] text-faint dark:text-faint-night" numberOfLines={1}>
-                revision {item.revision}
               </Text>
             </Pressable>
           )

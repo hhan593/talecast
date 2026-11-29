@@ -283,7 +283,7 @@ const zh = {
   'characters.voiceBinding': '音色绑定',
   'characters.revision': '（修订 {revision}）',
   'characters.confirmThis': '人工确认此角色',
-  'characters.revisionHint': '绑定修订号参与生成任务的 input_hash：更换音色后旧段缓存不会被误用。',
+  'characters.revisionHint': '换音色后重新生成本章即可生效；已生成的音频不会被误用旧缓存。',
   'characters.renameTitle': '修改角色名',
   'characters.bindTitle': '给「{name}」绑定音色',
   // 分章候选审阅
@@ -343,6 +343,7 @@ const zh = {
   'voices.search': '搜索音色名 / 标识',
   'voices.refreshing': '刷新中…',
   'voices.refresh': '从 Edge 服务刷新音色列表',
+  'voices.preview': '试听',
   'voices.empty': '没有匹配的音色。点上方「刷新音色列表」从服务拉取；系统已内置常用中文音色，离线也可用。',
 } as const;
 
@@ -614,7 +615,7 @@ const en: Partial<Record<StringKey, string>> = {
   'characters.voiceBinding': 'Voice binding',
   'characters.revision': ' (rev {revision})',
   'characters.confirmThis': 'Confirm this character',
-  'characters.revisionHint': 'The binding revision feeds into the job input_hash, so cached segments are not reused after a voice change.',
+  'characters.revisionHint': 'Regenerate the chapter after switching voices; generated audio never misuses stale cache.',
   'characters.renameTitle': 'Rename character',
   'characters.bindTitle': 'Bind a voice to "{name}"',
   'review.pending': 'Pending: applying writes the chapter list and bumps revision',
@@ -671,6 +672,7 @@ const en: Partial<Record<StringKey, string>> = {
   'voices.search': 'Search voice or ID',
   'voices.refreshing': 'Refreshing…',
   'voices.refresh': 'Refresh voices from Edge',
+  'voices.preview': 'Preview',
   'voices.empty': 'No matching voice. Tap refresh to fetch the latest list; common Chinese voices are bundled and work offline.',
 };
 
