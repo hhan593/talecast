@@ -1,6 +1,8 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useState } from 'react';
 import { Alert, FlatList, Pressable, Text, View } from 'react-native';
 
+import { Toast } from '@/components/toast';
 import { useProposal } from '@/hooks/use-proposal';
 import { useProject } from '@/hooks/use-project';
 import { useI18n } from '@/hooks/use-i18n';
@@ -12,6 +14,8 @@ export default function ReviewModal() {
   const proposal = useProposal(projectId, params.proposalId, project?.revision ?? -1);
   const router = useRouter();
   const { t } = useI18n();
+  // 采用成功走非阻塞 toast（issue #131）：展示 2.4s 后自动返回详情页，替代打断式 Alert
+  const [appliedToast, setAppliedToast] = useState<string | null>(null);
 
   const statusText =
     proposal.status === 'pending'
@@ -39,11 +43,7 @@ export default function ReviewModal() {
               disabled={proposal.busy}
               onPress={() => {
                 void proposal.adopt().then((result) => {
-                  if (result.ok) {
-                    Alert.alert(t('review.applied'), t('review.appliedToast'), [
-                      { text: t('common.ok'), onPress: () => router.back() },
-                    ]);
-                  }
+                  if (result.ok) setAppliedToast(t('review.appliedToast'));
                 });
               }}
             >
@@ -96,6 +96,8 @@ export default function ReviewModal() {
           </View>
         }
       />
+
+      <Toast message={appliedToast} onDone={() => { setAppliedToast(null); router.back(); }} />
     </View>
   );
 }
