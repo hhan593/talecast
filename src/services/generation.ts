@@ -64,6 +64,8 @@ export interface StartGenerationCommand extends Command {
 
 export interface GenerationProgress {
   jobId: string;
+  /** 所属章节：目录行内状态点/迷你进度按 chapterId 对位（issue #130） */
+  chapterId: string;
   status: GenerationJobRecord['status'];
   progress: number;
   totalSegments: number;
@@ -439,6 +441,7 @@ export function createGenerationService(deps: GenerationDeps) {
       const segments = await deps.generationStore.listSegments(jobId);
       return {
         jobId: job.id,
+        chapterId: job.chapterId,
         status: job.status,
         progress: job.progress,
         totalSegments: job.totalSegments,

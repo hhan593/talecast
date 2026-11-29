@@ -14,6 +14,7 @@ import { Platform, useColorScheme ,
 } from 'react-native';
 import { VolumeManager } from 'react-native-volume-manager';
 
+import { ActionSheet, type ActionSheetItem } from '@/components/action-sheet';
 import { AssistantView } from '@/components/workbench/assistant-view';
 import { EditDialog } from '@/components/edit-dialog';
 import { SideDrawer } from '@/components/side-drawer';
@@ -55,6 +56,10 @@ export default function ProjectWorkbenchScreen() {
   const annotations = useAnnotations(projectId);
   const [longPressRange, setLongPressRange] = useState<{ start: number; end: number } | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [chapterMenu, setChapterMenu] = useState<Chapter | null>(null);
+  const [chapterEditMenu, setChapterEditMenu] = useState<Chapter | null>(null);
+  // 已生成章节表（issue #130）：任务 done 时落一次设置键，目录行据此显示状态点
+  const [audioDone, setAudioDone] = useState<Record<string, true>>({});
   const bookSearch = useBookSearch(projectId);
   const [view, setView] = useState<'chapters' | 'reader' | 'assistant'>('chapters');
   const [readerMode, setReaderMode] = useState<'scroll' | 'paged'>('scroll');
@@ -291,15 +296,36 @@ export default function ProjectWorkbenchScreen() {
     [generation, t],
   );
 
-  // 完成时刻（issue #131）：进入 done 的瞬间 toast 庆祝，替代无声的文字变化（peak-end）
+  // 完成时刻（issue #131）：进入 done 的瞬间 toast 庆祝，替代无声的文字变化（peak-end）；
+  // 同时把该章记入已生成表并持久化（issue #130 目录状态点数据源）
   const prevJobStatus = useRef<string | null>(null);
   useEffect(() => {
     const status = generation.progress?.status ?? null;
-    if (prevJobStatus.current !== null && prevJobStatus.current !== 'done' && status === 'done') {
+    const doneChapterId = generation.progress?.chapterId ?? null;
+    if (prevJobStatus.current !== null && prevJobStatus.current !== 'done' && status === 'done' && doneChapterId) {
       setToastMsg(t('workbench.jobDoneToast'));
+      setAudioDone((prev) => {
+        if (prev[doneChapterId]) return prev;
+        const next = { ...prev, [doneChapterId]: true as const };
+        void services.settings.setSetting(`audio-done:${projectId}`, JSON.stringify(next));
+        return next;
+      });
     }
     prevJobStatus.current = status;
-  }, [generation.progress?.status, generation.progress, t]);
+  }, [generation.progress?.status, generation.progress, t, projectId, services]);
+
+  // 已生成表装载：目录挂载时读回持久化键（本版之前的生成不回溯，状态点自新任务起累计）
+  useEffect(() => {
+    void services.settings.getSetting(`audio-done:${projectId}`).then((v) => {
+      if (v) {
+        try {
+          setAudioDone(JSON.parse(v) as Record<string, true>);
+        } catch {
+          // 坏数据静默退化：状态点不显示，不影响制作流程
+        }
+      }
+    });
+  }, [projectId, services]);
   const playWithAlert = useCallback(
     (chapterId: string) => {
       void playback.playChapter(chapterId).then((result) => {
@@ -326,29 +352,36 @@ export default function ProjectWorkbenchScreen() {
     });
   }, [library, projectId, router]);
 
-  // 章节操作菜单（issue #65）：目录行只留标题，制作/编辑能力收进长按菜单
-  const buildChapterActions = useCallback(
-    (chapter: Chapter) => {
-      Alert.alert(chapter.title, undefined, [
-        { text: t('workbench.rename'), onPress: () => setDialog({ kind: 'rename', chapterId: chapter.id, title: t('workbench.renameTitle'), initial: chapter.title }) },
-        { text: t('workbench.split'), onPress: () => setDialog({ kind: 'split', chapterId: chapter.id, title: t('workbench.splitTitle'), initial: String(Math.floor((chapter.startOffset + chapter.endOffset) / 2)) }) },
-        { text: t('workbench.boundary'), onPress: () => setDialog({ kind: 'boundary', chapterId: chapter.id, title: t('workbench.boundaryTitle'), initial: String(chapter.endOffset) }) },
-        { text: t('workbench.previewFirst'), onPress: () => void generation.preview(chapter.id) },
-        { text: t('workbench.generateChapter'), onPress: () => void generation.start(chapter.id) },
+  // 章节操作（issue #130 重做）：长按弹底部 ActionSheet——试听/生成/删除直达，
+  // 编辑类（重命名/拆分/边界）收敛进二级「编辑…」面板；删除保留系统 Alert 双重确认
+  const buildChapterActions = useCallback((chapter: Chapter) => setChapterMenu(chapter), []);
+
+  const chapterMenuItems: ActionSheetItem[] = chapterMenu
+    ? [
+        { key: 'preview', label: t('workbench.previewFirst'), icon: 'play-outline', onPress: () => void generation.preview(chapterMenu.id) },
+        { key: 'generate', label: t('workbench.generateChapter'), icon: 'sparkles-outline', onPress: () => void startGenerationAlert(chapterMenu.id) },
+        { key: 'edit', label: t('workbench.actionEdit'), icon: 'create-outline', onPress: () => setChapterEditMenu(chapterMenu) },
         {
-          text: t('common.delete'),
-          style: 'destructive',
+          key: 'delete',
+          label: t('common.delete'),
+          icon: 'trash-outline',
+          destructive: true,
           onPress: () =>
-            Alert.alert(t('workbench.deleteChapter'), t('workbench.deleteChapterConfirm', { title: chapter.title }), [
+            Alert.alert(t('workbench.deleteChapter'), t('workbench.deleteChapterConfirm', { title: chapterMenu.title }), [
               { text: t('common.cancel'), style: 'cancel' },
-              { text: t('common.delete'), style: 'destructive', onPress: () => void library.remove(chapter.id) },
+              { text: t('common.delete'), style: 'destructive', onPress: () => void library.remove(chapterMenu.id) },
             ]),
         },
-        { text: t('common.cancel'), style: 'cancel' },
-      ]);
-    },
-    [generation, library, t],
-  );
+      ]
+    : [];
+
+  const chapterEditMenuItems: ActionSheetItem[] = chapterEditMenu
+    ? [
+        { key: 'rename', label: t('workbench.rename'), icon: 'text-outline', onPress: () => setDialog({ kind: 'rename', chapterId: chapterEditMenu.id, title: t('workbench.renameTitle'), initial: chapterEditMenu.title }) },
+        { key: 'split', label: t('workbench.split'), icon: 'cut-outline', onPress: () => setDialog({ kind: 'split', chapterId: chapterEditMenu.id, title: t('workbench.splitTitle'), initial: String(Math.floor((chapterEditMenu.startOffset + chapterEditMenu.endOffset) / 2)) }) },
+        { key: 'boundary', label: t('workbench.boundary'), icon: 'move-outline', onPress: () => setDialog({ kind: 'boundary', chapterId: chapterEditMenu.id, title: t('workbench.boundaryTitle'), initial: String(chapterEditMenu.endOffset) }) },
+      ]
+    : [];
 
   // 划线与笔记（v0.12.0）：当前书全部区间下发给阅读器渲染
   const annotationRanges = useMemo(
@@ -905,18 +938,64 @@ export default function ProjectWorkbenchScreen() {
         data={library.chapters ?? []}
         keyExtractor={(item) => item.id}
         refreshControl={<RefreshControl refreshing={library.busy} onRefresh={() => void library.refresh()} />}
-        renderItem={({ item, index }) => (
+        renderItem={({ item, index }) => {
+          // 行内状态维度（issue #130）：生成中显示迷你百分比，已完成显示状态点——修复「千章一律」
+          const runningThis =
+            generation.progress !== null &&
+            generation.progress.chapterId === item.id &&
+            (generation.progress.status === 'running' || generation.progress.status === 'pending');
+          const doneThis = !runningThis && audioDone[item.id] === true;
+          return (
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel={`${index + 1}. ${item.title}${
+              runningThis ? `, ${t('workbench.jobTitle')}` : doneThis ? `, ${t('workbench.audioDone')}` : ''
+            }`}
             className="rounded-xl bg-card px-4 py-3 active:bg-raised dark:bg-card-night dark:active:bg-raised-night"
             onPress={() => void openChapter(item.id)}
             onLongPress={() => buildChapterActions(item)}
           >
-            <Text className="font-semibold text-ink dark:text-ink-night" numberOfLines={1}>
-              {index + 1}. {item.title}
-            </Text>
+            <View className="flex-row items-center gap-2">
+              <Text className="flex-1 font-semibold text-ink dark:text-ink-night" numberOfLines={1}>
+                {index + 1}. {item.title}
+              </Text>
+              {runningThis ? (
+                <Text className="text-[10px] font-semibold text-accent dark:text-accent-night">
+                  {Math.round(
+                    (generation.progress!.progress / Math.max(generation.progress!.totalSegments, 1)) * 100,
+                  )}
+                  %
+                </Text>
+              ) : doneThis ? (
+                <View className="flex-row items-center gap-1">
+                  <View className="h-1.5 w-1.5 rounded-full bg-ok" />
+                  <Text className="text-[10px] text-ok">{t('workbench.audioDone')}</Text>
+                </View>
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  runningThis ? t('workbench.jobTitle') : doneThis ? t('reader.playChapter') : t('workbench.generateChapter')
+                }
+                className="h-9 w-9 items-center justify-center rounded-lg bg-raised dark:bg-raised-night"
+                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                disabled={runningThis}
+                onPress={() => {
+                  if (runningThis) return;
+                  if (doneThis) playWithAlert(item.id);
+                  else void startGenerationAlert(item.id);
+                }}
+              >
+                <Ionicons
+                  name={runningThis ? 'hourglass-outline' : doneThis ? 'play-outline' : 'sparkles-outline'}
+                  size={16}
+                  color={inkColor}
+                />
+              </Pressable>
+            </View>
           </Pressable>
-        )}
+          );
+        }}
         ItemSeparatorComponent={() => <View className="h-2" />}
         ListEmptyComponent={
           <View className="items-center py-16">
@@ -1194,6 +1273,20 @@ export default function ProjectWorkbenchScreen() {
           },
         })}
       </SideDrawer>
+
+      {/* 章节操作面板（issue #130）：主操作直达，编辑类二级 */}
+      <ActionSheet
+        visible={chapterMenu !== null}
+        title={chapterMenu?.title}
+        items={chapterMenuItems}
+        onClose={() => setChapterMenu(null)}
+      />
+      <ActionSheet
+        visible={chapterEditMenu !== null}
+        title={chapterEditMenu?.title}
+        items={chapterEditMenuItems}
+        onClose={() => setChapterEditMenu(null)}
+      />
 
       {/* 非阻塞反馈浮层（issue #131）：生成启动/完成等正向时刻不再打断 */}
       <Toast message={toastMsg} onDone={() => setToastMsg(null)} />
