@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { LATEST_SCHEMA_VERSION, migrateDatabase, type TalecastDatabase } from './schema';
 import { SqliteAnnotationRepository } from './repos/annotations';
+import { SqliteBindingRepository } from './repos/bindings';
 import { SqliteBookmarkRepository } from './repos/bookmarks';
 import { SqliteReadingStateRepository } from './repos/reading-state';
 
@@ -160,6 +161,44 @@ describe('SQLite 适配器（issue #80：真实 SQL 测试）', () => {
       const rows = await repo.list('p1');
       expect(rows.map((r) => r.id)).toEqual(['a1', 'a2']);
       expect(rows[1].note).toBe('笔记');
+    });
+  });
+
+  describe('bindings upsert（换音色）', () => {
+    const repo = (db: TalecastDatabase) => new SqliteBindingRepository(db);
+
+    it('新库：重复 upsert 同一 target 更新音色并递增 revision', async () => {
+      const db = makeMigratedDb();
+      const bindings = repo(db);
+      const base = { projectId: 'p1', targetType: 'narrator' as const, targetId: null, providerParamsJson: '{}' };
+      const first = await bindings.upsert({ ...base, voiceId: 'v-Xiaoxiao' });
+      expect(first.voiceId).toBe('v-Xiaoxiao');
+      expect(first.revision).toBe(1);
+      const second = await bindings.upsert({ ...base, voiceId: 'v-Yunyang' });
+      expect(second.voiceId).toBe('v-Yunyang');
+      expect(second.revision).toBe(2);
+    });
+
+    it('老库（无复合 UNIQUE 的 legacy 表）：换音色不再撞 id 主键（用户实报 UNIQUE constraint failed: bindings.id）', async () => {
+      const db = makeMigratedDb();
+      // 模拟老版本建的表：只有 id 主键，没有 UNIQUE(project_id,target_type,target_id)
+      db.execSync('DROP TABLE bindings');
+      db.execSync(`CREATE TABLE bindings (
+        id TEXT PRIMARY KEY NOT NULL,
+        project_id TEXT NOT NULL REFERENCES projects(id),
+        target_type TEXT NOT NULL,
+        target_id TEXT,
+        voice_id TEXT NOT NULL,
+        provider_params_json TEXT NOT NULL DEFAULT '{}',
+        revision INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL
+      )`);
+      const bindings = repo(db);
+      const base = { projectId: 'p1', targetType: 'narrator' as const, targetId: null, providerParamsJson: '{}' };
+      await bindings.upsert({ ...base, voiceId: 'v-Xiaoxiao' });
+      const second = await bindings.upsert({ ...base, voiceId: 'v-Yunyang' });
+      expect(second.voiceId).toBe('v-Yunyang');
+      expect(second.revision).toBe(2);
     });
   });
 });
