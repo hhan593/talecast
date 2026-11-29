@@ -7,6 +7,7 @@ import { VoicePickerSheet } from '@/components/voice-picker-sheet';
 import { characterProfileText } from '@/domain/character';
 import { defaultVoiceLabel } from '@/domain/edge-voices';
 import { useCharacters } from '@/hooks/use-characters';
+import { useGeneration } from '@/hooks/use-generation';
 import { useI18n } from '@/hooks/use-i18n';
 import type { StringKey } from '@/i18n';
 
@@ -27,6 +28,7 @@ export default function CharactersScreen() {
   const params = useLocalSearchParams<{ id: string }>();
   const projectId = params.id;
   const characters = useCharacters(projectId);
+  const generation = useGeneration(projectId);
   const { t } = useI18n();
   const [pickerTarget, setPickerTarget] = useState<'narrator' | { characterId: string } | null>(null);
   const [renameTarget, setRenameTarget] = useState<{ id: string; name: string } | null>(null);
@@ -170,6 +172,15 @@ export default function CharactersScreen() {
         voices={characters.voices}
         refreshing={characters.busy}
         onRefresh={() => void characters.refreshVoices()}
+        selectedVoiceId={
+          pickerTarget === 'narrator'
+            ? characters.narratorBinding?.voiceId ?? null
+            : pickerTarget
+              ? characters.bindingFor(pickerTarget.characterId)?.voiceId ?? null
+              : null
+        }
+        onPreview={(voice) => void generation.previewVoice(voice.voiceId)}
+        previewingVoiceId={generation.previewingVoiceId}
         onSelect={(voice) => {
           if (pickerTarget === 'narrator') void characters.bindNarrator(voice.voiceId);
           else if (pickerTarget) void characters.bindCharacter(pickerTarget.characterId, voice.voiceId);

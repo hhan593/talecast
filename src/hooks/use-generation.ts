@@ -128,5 +128,30 @@ export function useGeneration(projectId: string) {
     [projectId, runGuarded, services],
   );
 
-  return { progress, busy, error, start, retry, cancel, exportChapter, preview, stopPreview: () => services.playback.stop() };
+  /** 音色试听（issue #132）：不依赖绑定直接合成样例，播完自动清预览态供波形动画复位 */
+  const [previewingVoiceId, setPreviewingVoiceId] = useState<string | null>(null);
+  const previewVoice = useCallback(
+    (voiceId: string) =>
+      runGuarded(async () => {
+        setPreviewingVoiceId(voiceId);
+        const result = await services.generation.previewVoiceSample({ voiceId });
+        if (result.ok) await services.playback.playStandalone(result.value.filePath);
+        return result;
+      }).finally(() => setPreviewingVoiceId((current) => (current === voiceId ? null : current))),
+    [runGuarded, services],
+  );
+
+  return {
+    progress,
+    busy,
+    error,
+    start,
+    retry,
+    cancel,
+    exportChapter,
+    preview,
+    previewVoice,
+    previewingVoiceId,
+    stopPreview: () => services.playback.stop(),
+  };
 }
