@@ -10,6 +10,8 @@ export interface ActionSheetItem {
   label: string;
   icon?: keyof typeof Ionicons.glyphMap;
   destructive?: boolean;
+  /** 当前选中项（issue #135 直选弹层）：行首朱砂 ✓，替代循环按钮的「盲猜下一档」 */
+  selected?: boolean;
   onPress(): void;
 }
 
@@ -69,10 +71,14 @@ export function ActionSheet(props: {
                   item.onPress();
                 }}
               >
-                {item.icon ? (
+                {item.selected ? (
+                  <Ionicons name="checkmark-circle" size={17} color="#B5442D" />
+                ) : item.icon ? (
                   <Ionicons name={item.icon} size={18} color={item.destructive ? '#B5442D' : iconColor} />
                 ) : null}
-                <Text className={`text-sm ${item.destructive ? 'text-danger' : 'text-ink dark:text-ink-night'}`}>
+                <Text
+                  className={`text-sm ${item.destructive ? 'text-danger' : 'text-ink dark:text-ink-night'} ${item.selected ? 'font-semibold' : ''}`}
+                >
                   {item.label}
                 </Text>
               </Pressable>
