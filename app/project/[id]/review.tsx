@@ -1,8 +1,9 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, FlatList, Pressable, Text, View } from 'react-native';
 
 import { Toast } from '@/components/toast';
+import { useServices } from '@/container';
 import { useProposal } from '@/hooks/use-proposal';
 import { useProject } from '@/hooks/use-project';
 import { useI18n } from '@/hooks/use-i18n';
@@ -14,8 +15,33 @@ export default function ReviewModal() {
   const proposal = useProposal(projectId, params.proposalId, project?.revision ?? -1);
   const router = useRouter();
   const { t } = useI18n();
+  const services = useServices();
   // 采用成功走非阻塞 toast（issue #131）：展示 2.4s 后自动返回详情页，替代打断式 Alert
   const [appliedToast, setAppliedToast] = useState<string | null>(null);
+
+  // 审阅正文预览（issue #135）：草案行渲染新章开头 excerpt——此前只有标题+offset，
+  // 「审阅」名不副实，采用前看不到新章长什么样。按宿主章节缓存切片文本，草案异步补 excerpt。
+  const sliceCacheRef = useRef<Map<string, string>>(new Map());
+  const [excerpts, setExcerpts] = useState<Record<number, string>>({});
+  useEffect(() => {
+    void (async () => {
+      const chapters = await services.libraryQuery.listChapters(projectId);
+      for (const draft of proposal.drafts) {
+        if (excerpts[draft.startOffset] !== undefined) continue;
+        const host = chapters.find((c) => draft.startOffset >= c.startOffset && draft.startOffset < c.endOffset);
+        if (!host) continue;
+        let chapterText = sliceCacheRef.current.get(host.id);
+        if (chapterText === undefined) {
+          const slice = await services.libraryQuery.readChapterSlice(projectId, host.id);
+          chapterText = slice?.chapterText ?? '';
+          sliceCacheRef.current.set(host.id, chapterText);
+        }
+        const relative = draft.startOffset - host.startOffset;
+        setExcerpts((prev) => ({ ...prev, [draft.startOffset]: chapterText.slice(relative, relative + 60) }));
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- excerpts 自身在补齐时更新，不能进依赖
+  }, [proposal.drafts, projectId, services]);
 
   const statusText =
     proposal.status === 'pending'
@@ -87,6 +113,11 @@ export default function ReviewModal() {
             <Text className="mt-1 text-xs text-faint">
               {t('review.offset', { start: item.startOffset, end: item.endOffset })}
             </Text>
+            {excerpts[item.startOffset] !== undefined ? (
+              <Text className="mt-1 text-xs leading-4 text-muted dark:text-muted-night" numberOfLines={2}>
+                {excerpts[item.startOffset]}…
+              </Text>
+            ) : null}
           </View>
         )}
         ItemSeparatorComponent={() => <View className="h-2" />}
