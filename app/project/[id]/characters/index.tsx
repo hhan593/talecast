@@ -2,6 +2,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Pressable, Text, View } from 'react-native';
 
+import { ActionSheet, type ActionSheetItem } from '@/components/action-sheet';
 import { EditDialog } from '@/components/edit-dialog';
 import { VoicePickerSheet } from '@/components/voice-picker-sheet';
 import { characterProfileText } from '@/domain/character';
@@ -17,12 +18,11 @@ const RATE_CYCLE = ['-20%', '+0%', '+20%'];
 const VOL_CYCLE = ['-20%', '+0%', '+20%'];
 const currentRate = (json: string) => (JSON.parse(json || '{}').rate as string | undefined) ?? '+0%';
 const currentVolume = (json: string) => (JSON.parse(json || '{}').volume as string | undefined) ?? '+0%';
-const nextRate = (json: string) => RATE_CYCLE[(RATE_CYCLE.indexOf(currentRate(json)) + 1) % RATE_CYCLE.length];
-const nextVolume = (json: string) => VOL_CYCLE[(VOL_CYCLE.indexOf(currentVolume(json)) + 1) % VOL_CYCLE.length];
+// 直选弹层（issue #135）：按钮文案显示当前值，点开 ActionSheet 直接选目标档——不再单向循环盲猜
 const rateLabel = (json: string, t: Translate) =>
-  ({ '-20%': t('characters.rateSlow'), '+0%': t('characters.rateNormal'), '+20%': t('characters.rateFast') }[nextRate(json)] ?? t('characters.rateNormal'));
+  ({ '-20%': t('characters.rateSlow'), '+0%': t('characters.rateNormal'), '+20%': t('characters.rateFast') }[currentRate(json)] ?? t('characters.rateNormal'));
 const volumeLabel = (json: string, t: Translate) =>
-  ({ '-20%': t('characters.volumeSoft'), '+0%': t('characters.volumeNormal'), '+20%': t('characters.volumeLoud') }[nextVolume(json)] ?? t('characters.volumeNormal'));
+  ({ '-20%': t('characters.volumeSoft'), '+0%': t('characters.volumeNormal'), '+20%': t('characters.volumeLoud') }[currentVolume(json)] ?? t('characters.volumeNormal'));
 
 export default function CharactersScreen() {
   const params = useLocalSearchParams<{ id: string }>();
@@ -32,6 +32,8 @@ export default function CharactersScreen() {
   const { t } = useI18n();
   const [pickerTarget, setPickerTarget] = useState<'narrator' | { characterId: string } | null>(null);
   const [renameTarget, setRenameTarget] = useState<{ id: string; name: string } | null>(null);
+  // 语速/音量直选弹层（issue #135）：替代单向循环按钮
+  const [paramSheet, setParamSheet] = useState<'rate' | 'volume' | null>(null);
 
   if (characters.characters === null) {
     return (
@@ -76,13 +78,13 @@ export default function CharactersScreen() {
           <View className="mt-2 flex-row items-center gap-2">
             <Pressable
               className="rounded-md bg-raised px-2.5 py-1 dark:bg-raised-night"
-              onPress={() => void characters.updateParams('narrator', { rate: nextRate(characters.narratorBinding!.providerParamsJson) })}
+              onPress={() => setParamSheet('rate')}
             >
               <Text className="text-xs text-ink dark:text-ink-night">{t('characters.rate')}：{rateLabel(characters.narratorBinding!.providerParamsJson, t)}</Text>
             </Pressable>
             <Pressable
               className="rounded-md bg-raised px-2.5 py-1 dark:bg-raised-night"
-              onPress={() => void characters.updateParams('narrator', { volume: nextVolume(characters.narratorBinding!.providerParamsJson) })}
+              onPress={() => setParamSheet('volume')}
             >
               <Text className="text-xs text-ink dark:text-ink-night">{t('characters.volume')}：{volumeLabel(characters.narratorBinding!.providerParamsJson, t)}</Text>
             </Pressable>
@@ -206,6 +208,30 @@ export default function CharactersScreen() {
           void characters.bindCharacter(pickerTarget.characterId, voice.voiceId);
         }}
         onClose={() => setPickerTarget(null)}
+      />
+
+      {/* 语速/音量直选（issue #135）：ActionSheet 直选目标档，✓ 标当前值 */}
+      <ActionSheet
+        visible={paramSheet !== null}
+        title={paramSheet === 'rate' ? t('characters.rate') : t('characters.volume')}
+        items={
+          paramSheet === 'rate'
+            ? RATE_CYCLE.map((value) => ({
+                key: value,
+                label:
+                  ({ '-20%': t('characters.rateSlow'), '+0%': t('characters.rateNormal'), '+20%': t('characters.rateFast') } as Record<string, string>)[value] ?? value,
+                selected: currentRate(characters.narratorBinding?.providerParamsJson ?? '') === value,
+                onPress: () => void characters.updateParams('narrator', { rate: value }),
+              }))
+            : VOL_CYCLE.map((value) => ({
+                key: value,
+                label:
+                  ({ '-20%': t('characters.volumeSoft'), '+0%': t('characters.volumeNormal'), '+20%': t('characters.volumeLoud') } as Record<string, string>)[value] ?? value,
+                selected: currentVolume(characters.narratorBinding?.providerParamsJson ?? '') === value,
+                onPress: () => void characters.updateParams('narrator', { volume: value }),
+              }))
+        }
+        onClose={() => setParamSheet(null)}
       />
 
       <EditDialog
