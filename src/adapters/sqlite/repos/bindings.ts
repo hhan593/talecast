@@ -50,10 +50,14 @@ export class SqliteBindingRepository implements BindingRepository {
 
   async upsert(record: Omit<BindingRecord, 'id' | 'revision' | 'updatedAt'>): Promise<BindingRecord> {
     const now = Date.now();
+    // 冲突目标用 id（id 按 project+target 确定性生成）——老库的 bindings 表没有
+    // UNIQUE(project_id,target_type,target_id) 复合约束（CREATE TABLE IF NOT EXISTS
+    // 不会给已存在的表补），ON CONFLICT 复合目标匹配不上约束，换音色撞 id 主键
+    // 直接 UNIQUE constraint failed（用户实报）。id 主键在所有 schema 版本都存在。
     this.db.runSync(
       `INSERT INTO bindings (id, project_id, target_type, target_id, voice_id, provider_params_json, revision, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, 1, ?)
-       ON CONFLICT(project_id, target_type, target_id) DO UPDATE SET
+       ON CONFLICT(id) DO UPDATE SET
          voice_id = excluded.voice_id, provider_params_json = excluded.provider_params_json,
          revision = revision + 1, updated_at = excluded.updated_at`,
       `bind-${record.projectId}-${record.targetType}-${record.targetId ?? 'narrator'}`,
