@@ -4,7 +4,8 @@ import {
   assertAdoptable,
   assertUndoable,
   buildInitialChapterDrafts,
-  detectChapterHeadingsInText } from './split';
+  detectChapterHeadingsInText,
+  splitPreviewSlice } from './split';
 
 describe('detectChapterHeadingsInText', () => {
   it('命中标题并给出行号与字符偏移', () => {
@@ -45,6 +46,26 @@ describe('detectChapterHeadingsInText', () => {
       '第二章 转折',
       '第三章 修炼',
     ]);
+  });
+});
+
+describe('splitPreviewSlice（拆点前后文预览，issue #135）', () => {
+  const text = '清晨的雾还没有散去，青石板路上已经响起了脚步声。沈青梧撑着油纸伞走过石桥。';
+
+  it('取切点前后各 radius 字', () => {
+    const offset = text.indexOf('沈青梧');
+    const { before, after } = splitPreviewSlice(text, offset, 10);
+    expect(before.endsWith('脚步声。')).toBe(true);
+    expect(after.startsWith('沈青梧')).toBe(true);
+    expect(after.length).toBeLessThanOrEqual(10);
+  });
+
+  it('越界钳制：负偏移取 0、超长取文本尾', () => {
+    expect(splitPreviewSlice(text, -5, 6).before).toBe('');
+    expect(splitPreviewSlice(text, 0, 6).after.startsWith('清晨的雾')).toBe(true);
+    const tail = splitPreviewSlice(text, text.length + 100, 8);
+    expect(tail.before.endsWith('走过石桥。')).toBe(true);
+    expect(tail.after).toBe('');
   });
 });
 
