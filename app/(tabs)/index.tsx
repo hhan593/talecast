@@ -22,7 +22,7 @@ import { EditDialog } from '@/components/edit-dialog';
 
 export default function BookshelfScreen() {
   const { projects, error, createProject, deleteProject, refresh, updateTags } = useProjects();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const services = useServices();
   const [createVisible, setCreateVisible] = useState(false);
   const [view, setView] = useState<'list' | 'grid'>('list');
@@ -146,7 +146,7 @@ export default function BookshelfScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('shelf.menu')}
-            className="h-9 w-9 items-center justify-center rounded-lg bg-raised dark:bg-raised-night"
+            className="h-11 w-11 items-center justify-center rounded-lg bg-raised dark:bg-raised-night"
             onPress={() => setMenuOpen(true)}
           >
             <Ionicons name="menu" size={20} color={menuIconColor} />
@@ -155,6 +155,7 @@ export default function BookshelfScreen() {
         </View>
         <Pressable accessibilityRole="button"
           className="rounded-lg bg-raised px-3 py-1.5 dark:bg-raised-night"
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           onPress={toggleView}
         >
           <Text className="text-xs text-ink dark:text-ink-night">{view === 'list' ? t('shelf.grid') : t('shelf.list')}</Text>
@@ -194,6 +195,7 @@ export default function BookshelfScreen() {
               key={tag ?? '__all'}
               accessibilityRole="button"
               className={`rounded-full px-3 py-1 ${activeTag === tag ? 'bg-accent' : 'bg-raised dark:bg-raised-night'}`}
+              hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
               onPress={() => setActiveTag(tag)}
             >
               <Text className={`text-xs ${activeTag === tag ? 'font-semibold text-white' : 'text-ink dark:text-ink-night'}`}>
@@ -204,6 +206,7 @@ export default function BookshelfScreen() {
           <Pressable
             accessibilityRole="button"
             className="rounded-full bg-raised px-3 py-1 dark:bg-raised-night"
+            hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
             onPress={() => setSortMode((m) => (m === 'recent' ? 'created' : m === 'created' ? 'title' : 'recent'))}
           >
             <Text className="text-xs text-ink dark:text-ink-night">
@@ -235,7 +238,7 @@ export default function BookshelfScreen() {
                 </Text>
               ) : null}
               <Text className="mt-1 text-xs text-muted dark:text-muted-night">
-                revision {item.revision} · {new Date(item.updatedAt).toLocaleString('zh-CN')}
+                revision {item.revision} · {new Date(item.updatedAt).toLocaleString(locale === 'en' ? 'en-US' : 'zh-CN')}
               </Text>
             </Pressable>
           ) : (
@@ -281,8 +284,13 @@ export default function BookshelfScreen() {
         }
         ListFooterComponent={
           projects && projects.length > 0 ? (
-            <Pressable accessibilityRole="button" className="mt-3 items-center py-2" onPress={() => void refresh()}>
-              <Text className="text-xs text-faint">{t('shelf.refresh')}</Text>
+            <Pressable
+              accessibilityRole="button"
+              className="mt-3 self-center rounded-full border border-line bg-card px-5 py-2 active:bg-raised dark:bg-card-night dark:active:bg-raised-night"
+              hitSlop={{ top: 8, bottom: 8 }}
+              onPress={() => void refresh()}
+            >
+              <Text className="text-xs text-muted dark:text-muted-night">{t('shelf.refresh')}</Text>
             </Pressable>
           ) : undefined
         }

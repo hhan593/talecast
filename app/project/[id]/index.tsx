@@ -795,7 +795,7 @@ export default function ProjectWorkbenchScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('workbench.more')}
-          className="h-9 w-9 items-center justify-center rounded-lg bg-raised dark:bg-raised-night"
+          className="h-11 w-11 items-center justify-center rounded-lg bg-raised dark:bg-raised-night"
           onPress={() => setDrawerOpen(true)}
         >
           <Ionicons name="ellipsis-horizontal" size={20} color={inkColor} />
@@ -943,7 +943,12 @@ export default function ProjectWorkbenchScreen() {
               </Pressable>
               <Pressable accessibilityRole="button"
                 className="mt-2 self-start rounded-md bg-danger-soft px-2 py-1 dark:bg-danger-nightsoft"
-                onPress={() => void bookmarks.remove(item.id)}
+                onPress={() =>
+                  Alert.alert(t('common.delete'), t('annotations.deleteBookmarkConfirm'), [
+                    { text: t('common.cancel'), style: 'cancel' },
+                    { text: t('common.delete'), style: 'destructive', onPress: () => void bookmarks.remove(item.id) },
+                  ])
+                }
               >
                 <Text className="text-xs text-danger dark:text-danger-night">{t('common.delete')}</Text>
               </Pressable>
@@ -1022,7 +1027,12 @@ export default function ProjectWorkbenchScreen() {
                     <Pressable
                       accessibilityRole="button"
                       className="rounded-md bg-danger-soft px-2 py-1 dark:bg-danger-nightsoft"
-                      onPress={() => void annotations.remove(item.id)}
+                      onPress={() =>
+                        Alert.alert(t('common.delete'), t('annotations.deleteNoteConfirm'), [
+                          { text: t('common.cancel'), style: 'cancel' },
+                          { text: t('common.delete'), style: 'destructive', onPress: () => void annotations.remove(item.id) },
+                        ])
+                      }
                     >
                       <Text className="text-xs text-danger dark:text-danger-night">{t('common.delete')}</Text>
                     </Pressable>
@@ -1174,14 +1184,6 @@ export default function ProjectWorkbenchScreen() {
             const next = !dialogueVoices;
             setDialogueVoices(next);
             void services.settings.setSetting(`dialogue-voices:${projectId}`, next ? 'on' : 'off');
-          },
-        })}
-        {drawerEntry({
-          icon: 'time-outline',
-          label: t('workbench.proposalHistory'),
-          onPress: () => {
-            setDrawerOpen(false);
-            Alert.alert(t('workbench.capability'), t('workbench.capabilityHint'));
           },
         })}
       </SideDrawer>
