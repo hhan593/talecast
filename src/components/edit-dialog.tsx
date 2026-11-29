@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Modal, Pressable, Text, TextInput, View } from 'react-native';
 
 import { useI18n } from '@/hooks/use-i18n';
@@ -6,6 +6,8 @@ import { useI18n } from '@/hooks/use-i18n';
 /**
  * 通用编辑对话框：改标题 / 输入偏移（拆分、边界）共用。
  * 确认时把文本交给 onConfirm，由调用方做校验与错误展示（Result 语义保持在 hooks）。
+ * preview（issue #135）：拆分/边界传「按当前输入实时计算的前后文预览」节点，
+ * 渲染在输入框下方——裸字符偏移从此看得见切点落在哪句话中间。
  */
 export function EditDialog(props: {
   visible: boolean;
@@ -13,6 +15,7 @@ export function EditDialog(props: {
   initialValue: string;
   keyboardType?: 'default' | 'numeric';
   confirmLabel?: string;
+  preview?: (value: string) => ReactNode;
   onConfirm: (value: string) => void;
   onClose: () => void;
 }) {
@@ -40,6 +43,7 @@ export function EditDialog(props: {
             autoFocus
             placeholder={props.keyboardType === 'numeric' ? t('editDialog.offsetPlaceholder') : undefined}
           />
+          {props.preview ? <View className="mt-2">{props.preview(value)}</View> : null}
           <View className="mt-4 flex-row justify-end gap-3">
             <Pressable className="rounded-lg px-4 py-2" onPress={props.onClose}>
               <Text className="text-sm text-muted dark:text-muted-night">{t('common.cancel')}</Text>

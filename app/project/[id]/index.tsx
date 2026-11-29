@@ -35,6 +35,7 @@ import { useProject } from '@/hooks/use-project';
 import { useServices } from '@/container';
 import { useI18n } from '@/hooks/use-i18n';
 import type { PageTurnStyle } from '@/domain/reader';
+import { splitPreviewSlice } from '@/domain/split';
 import { type Paragraph } from '@/domain/source';
 import type { Chapter } from '@/domain/types';
 
@@ -104,8 +105,8 @@ export default function ProjectWorkbenchScreen() {
   const [restored, setRestored] = useState(false);
   const [dialog, setDialog] = useState<
     | { kind: 'rename'; chapterId: string; title: string; initial: string }
-    | { kind: 'split'; chapterId: string; title: string; initial: string }
-    | { kind: 'boundary'; chapterId: string; title: string; initial: string }
+    | { kind: 'split'; chapterId: string; title: string; initial: string; chapterText: string; chapterStart: number }
+    | { kind: 'boundary'; chapterId: string; title: string; initial: string; chapterText: string; chapterStart: number }
     | { kind: 'note-annotation'; title: string; range: { start: number; end: number }; initial: string }
     | { kind: 'edit-note'; title: string; annotationId: string; initial: string }
     | null
@@ -401,8 +402,41 @@ export default function ProjectWorkbenchScreen() {
   const chapterEditMenuItems: ActionSheetItem[] = chapterEditMenu
     ? [
         { key: 'rename', label: t('workbench.rename'), icon: 'text-outline', onPress: () => setDialog({ kind: 'rename', chapterId: chapterEditMenu.id, title: t('workbench.renameTitle'), initial: chapterEditMenu.title }) },
-        { key: 'split', label: t('workbench.split'), icon: 'cut-outline', onPress: () => setDialog({ kind: 'split', chapterId: chapterEditMenu.id, title: t('workbench.splitTitle'), initial: String(Math.floor((chapterEditMenu.startOffset + chapterEditMenu.endOffset) / 2)) }) },
-        { key: 'boundary', label: t('workbench.boundary'), icon: 'move-outline', onPress: () => setDialog({ kind: 'boundary', chapterId: chapterEditMenu.id, title: t('workbench.boundaryTitle'), initial: String(chapterEditMenu.endOffset) }) },
+        {
+          key: 'split',
+          label: t('workbench.split'),
+          icon: 'cut-outline',
+          onPress: () => {
+            // 拉章节文本供前后文预览（issue #135）：切点落在哪句话中间，确认前看得见
+            void services.libraryQuery.readChapterSlice(projectId, chapterEditMenu.id).then((slice) => {
+              setDialog({
+                kind: 'split',
+                chapterId: chapterEditMenu.id,
+                title: t('workbench.splitTitle'),
+                initial: String(Math.floor((chapterEditMenu.startOffset + chapterEditMenu.endOffset) / 2)),
+                chapterText: slice?.chapterText ?? '',
+                chapterStart: chapterEditMenu.startOffset,
+              });
+            });
+          },
+        },
+        {
+          key: 'boundary',
+          label: t('workbench.boundary'),
+          icon: 'move-outline',
+          onPress: () => {
+            void services.libraryQuery.readChapterSlice(projectId, chapterEditMenu.id).then((slice) => {
+              setDialog({
+                kind: 'boundary',
+                chapterId: chapterEditMenu.id,
+                title: t('workbench.boundaryTitle'),
+                initial: String(chapterEditMenu.endOffset),
+                chapterText: slice?.chapterText ?? '',
+                chapterStart: chapterEditMenu.startOffset,
+              });
+            });
+          },
+        },
       ]
     : [];
 
@@ -1240,6 +1274,31 @@ export default function ProjectWorkbenchScreen() {
         title={dialog?.title ?? ''}
         initialValue={dialog?.initial ?? ''}
         keyboardType={dialog?.kind === 'rename' || dialog?.kind === 'note-annotation' || dialog?.kind === 'edit-note' ? 'default' : 'numeric'}
+        preview={
+          dialog && (dialog.kind === 'split' || dialog.kind === 'boundary')
+            ? (value) => {
+                const offset = Number.parseInt(value, 10);
+                const relative = Number.isFinite(offset) ? offset - dialog.chapterStart : Number.NaN;
+                if (!Number.isFinite(relative) || relative <= 0 || relative >= dialog.chapterText.length) {
+                  return (
+                    <Text className="text-xs text-muted dark:text-muted-night">
+                      {t('workbench.splitPreviewRange')}
+                    </Text>
+                  );
+                }
+                const { before, after } = splitPreviewSlice(dialog.chapterText, relative);
+                return (
+                  <View className="rounded-lg bg-raised px-2 py-1.5 dark:bg-raised-night">
+                    <Text className="text-xs leading-4 text-ink dark:text-ink-night">
+                      {before}
+                      <Text className="font-semibold text-accent dark:text-accent-night"> ◆ </Text>
+                      {after}
+                    </Text>
+                  </View>
+                );
+              }
+            : undefined
+        }
         onConfirm={(value) => {
           if (!dialog) return;
           if (dialog.kind === 'rename') {

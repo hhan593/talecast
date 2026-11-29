@@ -101,6 +101,21 @@ export function buildInitialChapterDrafts(text: string): ChapterDraft[] {
   return buildChapterDrafts(text, detectChapterHeadingsInText(text));
 }
 
+/** 拆点前后文预览（issue #135）：相对章节内文本取 offset 附近 ±radius 字。
+ * offset 越界时钳制到 [0, text.length]；返回前后两段，UI 以「◆ 切点」拼接渲染，
+ * 让用户看见切点落在哪句话中间——替代此前裸输字符偏移的赌博式输入。 */
+export function splitPreviewSlice(
+  text: string,
+  offset: number,
+  radius = 40,
+): { before: string; after: string } {
+  const clamped = Math.max(0, Math.min(text.length, Math.round(offset)));
+  return {
+    before: text.slice(Math.max(0, clamped - radius), clamped),
+    after: text.slice(clamped, Math.min(text.length, clamped + radius)),
+  };
+}
+
 // 候选与采用/撤销的状态规则
 
 export type ProposalStatus = 'pending' | 'adopted' | 'withdrawn';
