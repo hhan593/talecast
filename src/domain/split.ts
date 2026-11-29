@@ -13,14 +13,19 @@ export interface ChapterHeading {
 }
 
 /**
- * 章节标题形如"第一章 重逢 / 第 12 章 山雨欲来 / 第两百三十一章"。
- * 标题必须独立成行：序号后若紧跟其他文字（无空白），视为正文而非标题；
- * 标题（含空白）总长受 50 字上限约束，防止长句开头碰巧像标题。
+ * 章节标题形如"第一章 重逢 / 第1章：标题 / 第 12 章 山雨欲来 / 第两百三十一章 / 第一万零一章"。
+ * 标题必须独立成行；标题与序号之间允许空白**或冒号类标点**（`第一章：标题` 是网文最常见格式之一，
+ * 只认空白会把整本几千章漏成卷数——issue 用户实报）；标题（含空白）总长受 50 字上限约束，
+ * 防止长句开头碰巧像标题。
  */
-const HEADING_PATTERN =
-  /^(第\s*[0-9〇零一二三四五六七八九十百千两]+\s*[章节卷回部集篇])(\s+\S.{0,49})?\s*$/;
+const NUMERALS = '[0-9０-９〇零一二三四五六七八九十百千万两壹贰叁肆伍陆柒捌玖拾佰仟]';
+const HEADING_PATTERN = new RegExp(
+  `^(第\\s*${NUMERALS}+\\s*[章节卷回部集篇])(\\s*[：:、·，,\\-.–—]\\s*\\S.{0,49}|\\s+\\S.{0,49})?\\s*$`,
+);
 
-/** 行感知版：直接在解码全文上扫描，带出行号与字符偏移（导入/重新分章共用） */
+/** 行感知版：直接在解码全文上扫描，带出行号与字符偏移（导入/重新分章共用）。
+ * 匹配前剥掉常见装饰：【第一章】/「第四章」转折/引号包裹——装饰不进标题，
+ * 「装饰只包标题、正文跟在后面」的形态把收口括号折算成空白分隔（保持独立成行规则）。 */
 export function detectChapterHeadingsInText(text: string): ChapterHeading[] {
   const headings: ChapterHeading[] = [];
   let offset = 0;
@@ -28,8 +33,13 @@ export function detectChapterHeadingsInText(text: string): ChapterHeading[] {
   for (;;) {
     const newline = text.indexOf('\n', offset);
     const lineEnd = newline === -1 ? text.length : newline;
-    const raw = text.slice(offset, lineEnd);
-    const match = HEADING_PATTERN.exec(raw.trim());
+    const raw = text
+      .slice(offset, lineEnd)
+      .trim()
+      .replace(/^([【\[『「《〖])\s*(第\S*)\s*[\]】』」〗]\s*/, '$2 ')
+      .replace(/^[【\[『「《〖"”'']\s*/, '')
+      .replace(/[\]】』」〗"”'']\s*$/, '');
+    const match = HEADING_PATTERN.exec(raw);
     if (match) {
       headings.push({ lineIndex, startOffset: offset, title: match[1] + (match[2] ?? '') });
     }
