@@ -83,6 +83,37 @@ export function createGenerationService(deps: GenerationDeps) {
   /** 取消标记：内存态（重启即清空，中断恢复走 markInterruptedJobsFailed） */
   const cancelledJobs = new Set<string>();
 
+  // 预生成窗口（issue #142）：一次听书自动铺满后 10 章。服务级 FIFO + 单泵串行——
+  // startGeneration 受理即返回，连发会 N 并发压 provider；串行后并发上限=预生成 1+手动 1
+  const PREGEN_DEPTH = 10;
+  const pregenQueue: Array<{ projectId: string; chapterId: string }> = [];
+  let pregenPumping = false;
+  const pumpPregen = async (): Promise<void> => {
+    if (pregenPumping) return;
+    pregenPumping = true;
+    try {
+      for (;;) {
+        const head = pregenQueue.shift();
+        if (!head) break;
+        const result = await api.startGeneration({
+          commandId: `pregen-${head.chapterId}-${Date.now()}`,
+          projectId: head.projectId,
+          chapterId: head.chapterId,
+        });
+        if (result.ok) {
+          // 受理 ≠ 完成：轮询本章至终态再铺下一章，保证 provider 串行
+          for (;;) {
+            const job = await deps.generationStore.getJob(result.value.jobId);
+            if (!job || job.status === 'done' || job.status === 'failed') break;
+            await new Promise((resolve) => setTimeout(resolve, 250));
+          }
+        }
+      }
+    } finally {
+      pregenPumping = false;
+    }
+  };
+
   async function loadChapterText(projectId: string, chapterId: string) {
     const slice = await deps.libraryQuery.readChapterSlice(projectId, chapterId);
     return slice;
@@ -355,26 +386,24 @@ export function createGenerationService(deps: GenerationDeps) {
     },
 
     /**
-     * 预生成下一章（v0.8.0）：播放某章成功后为其下一章自动发起生成，连播零等待。
-     * 由播放侧触发（始终只领先播放进度一章，不自我链式）；开关 settings
-     * `auto-pregen-next` = 'false' 关闭（默认开）；后台增强，失败静默。
+     * 预生成后续章节（issue #142，替代 v0.8.0 单章版）：播放某章成功后，从下一章起
+     * 向后扫 PREGEN_DEPTH 章，无任务（任意状态）的入队串行生成。队列去重防重复触发；
+     * 开关 settings `auto-pregen-next` = 'false'（遗留）/ 'off'（设置页，issue #99）
+     * 关闭（默认开）；后台增强，失败静默。
      */
-    async pregenNextChapter(projectId: string, currentChapterId: string): Promise<void> {
+    async pregenUpcomingChapters(projectId: string, currentChapterId: string): Promise<void> {
       try {
         const enabled = await deps.settingsRepository?.get('auto-pregen-next');
-        // 'false' 为历史遗留值；'off' 来自设置页开关（issue #99）
         if (enabled === 'false' || enabled === 'off') return;
         const chapters = await deps.libraryRepository.listChapters(projectId);
         const index = chapters.findIndex((c) => c.id === currentChapterId);
-        const next = chapters[index + 1];
-        if (!next) return;
-        const jobs = await deps.generationStore.listJobsByChapter(projectId, next.id);
-        if (jobs.some((j) => j.status === 'done' || j.status === 'running' || j.status === 'pending')) return;
-        await api.startGeneration({
-          commandId: `pregen-${next.id}-${Date.now()}`,
-          projectId,
-          chapterId: next.id,
-        });
+        for (const next of chapters.slice(index + 1, index + 1 + PREGEN_DEPTH)) {
+          const jobs = await deps.generationStore.listJobsByChapter(projectId, next.id);
+          if (jobs.some((j) => j.status === 'done' || j.status === 'running' || j.status === 'pending')) continue;
+          if (pregenQueue.some((q) => q.chapterId === next.id)) continue;
+          pregenQueue.push({ projectId, chapterId: next.id });
+        }
+        void pumpPregen();
       } catch {
         // 预生成失败静默：连播侧已有"下一章未生成即停"兜底
       }

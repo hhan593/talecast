@@ -298,7 +298,7 @@ export function createPlaybackService(deps: PlaybackDeps) {
       segmentStartOffset: queue[startIndex].startOffset,
       queueOffsets: queue.map((item) => item.startOffset) });
     await loadAndPlay(startIndex);
-    void deps.generationService?.pregenNextChapter(projectId, chapterId);
+    void deps.generationService?.pregenUpcomingChapters(projectId, chapterId);
     return ok({ segmentCount: queue.length });
   }
 
