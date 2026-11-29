@@ -2,7 +2,7 @@
   "expo": {
     "name": "TaleCast",
     "slug": "talecast",
-    "version": "0.21.5",
+    "version": "0.21.6",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "talecast",
