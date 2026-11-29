@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
-import { FlatList, Pressable, Text, TextInput, View } from 'react-native';
+import { FlatList, Pressable, Text, TextInput, View, useColorScheme } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { resolveAssistantScope, type AssistantScope } from '@/domain/assistant';
@@ -44,6 +44,7 @@ export interface AssistantViewProps {
 
 export function AssistantView(props: AssistantViewProps) {
   const { t } = useI18n();
+  const colorScheme = useColorScheme();
   const insets = useSafeAreaInsets();
   const listRef = useRef<FlatList<AssistantMessageItem> | null>(null);
   const [chaptersOpen, setChaptersOpen] = useState(false);
@@ -98,15 +99,15 @@ export function AssistantView(props: AssistantViewProps) {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('common.back')}
-          className="h-9 w-9 items-center justify-center"
+          className="h-11 w-11 items-center justify-center"
           onPress={props.onBack}
         >
-          <Ionicons name="chevron-back" size={22} color="#2C2822" />
+          <Ionicons name="chevron-back" size={22} color={colorScheme === 'dark' ? '#EAE3D5' : '#2C2822'} />
         </Pressable>
         <Text className="flex-1 text-center text-sm font-semibold text-ink dark:text-ink-night">
           {t('assistant.title')}
         </Text>
-        <View className="w-9" />
+        <View className="w-11" />
       </View>
 
       {/* 范围选择：全书 / 选中段落 / 章节▾（章节列表按需展开，不再平铺几十个 chip） */}

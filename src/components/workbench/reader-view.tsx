@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { Fragment, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
+  Alert,
   Animated,
   FlatList,
   Platform,
@@ -1081,8 +1082,17 @@ export function ReaderView(props: ReaderViewProps) {
                 accessibilityLabel={t('common.delete')}
                 className="px-1.5 py-1"
                 onPress={() => {
-                  hapticLight();
-                  props.onDeleteBookmark(item.id);
+                  Alert.alert(t('common.delete'), t('annotations.deleteBookmarkConfirm'), [
+                    { text: t('common.cancel'), style: 'cancel' },
+                    {
+                      text: t('common.delete'),
+                      style: 'destructive',
+                      onPress: () => {
+                        hapticLight();
+                        props.onDeleteBookmark(item.id);
+                      },
+                    },
+                  ]);
                 }}
               >
                 <Ionicons name="trash-outline" size={15} color={theme.mutedHex} />
@@ -1257,7 +1267,7 @@ export function ReaderView(props: ReaderViewProps) {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t('common.back')}
-              className="h-9 w-9 items-center justify-center"
+              className="h-11 w-11 items-center justify-center"
               onPress={() => {
                 hapticLight();
                 props.onBack();
@@ -1271,7 +1281,7 @@ export function ReaderView(props: ReaderViewProps) {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t('reader.addBookmark')}
-              className="h-9 w-9 items-center justify-center"
+              className="h-11 w-11 items-center justify-center"
               onPress={() => {
                 hapticLight();
                 props.onAddBookmark();
@@ -1282,7 +1292,7 @@ export function ReaderView(props: ReaderViewProps) {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t('reader.more')}
-              className="h-9 w-9 items-center justify-center"
+              className="h-11 w-11 items-center justify-center"
               onPress={() => props.onOpenDrawer()}
             >
               <Ionicons name="ellipsis-horizontal" size={20} color={theme.textHex} />
