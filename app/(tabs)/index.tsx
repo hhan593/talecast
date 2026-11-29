@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import Constants from 'expo-constants';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 import {
   ActivityIndicator,
   Alert,
@@ -13,6 +14,11 @@ import {
   useColorScheme,
   View,
 } from 'react-native';
+
+/** 书架入场 stagger（issue #135，reactbits AnimatedContent 理念）：仅前屏 8 项错落入场，
+ * 之后的项（滚动加载）不做动画——FlatList 回收复用会让长列表反复重播入场。 */
+const STAGGER_ITEMS = 8;
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 import { SideDrawer } from '@/components/side-drawer';
 import { useProjects } from '@/hooks/use-projects';
@@ -224,9 +230,10 @@ export default function BookshelfScreen() {
         numColumns={view === 'grid' ? 3 : 1}
         columnWrapperStyle={view === 'grid' ? { gap: 10 } : undefined}
         contentContainerStyle={view === 'grid' ? { gap: 10 } : undefined}
-        renderItem={({ item }) =>
+        renderItem={({ item, index }) =>
           view === 'list' ? (
-            <Pressable accessibilityRole="button"
+            <AnimatedPressable accessibilityRole="button"
+              entering={index < STAGGER_ITEMS ? FadeInDown.delay(index * 40) : undefined}
               className="rounded-r-xl rounded-l-sm border-l-[3px] border-accent bg-card p-4 active:bg-raised dark:bg-card-night dark:active:bg-raised-night"
               onPress={() => router.push({ pathname: '/project/[id]', params: { id: item.id } })}
               onLongPress={() => buildLongPressActions(item)}
@@ -240,9 +247,10 @@ export default function BookshelfScreen() {
               <Text className="mt-1 text-xs text-muted dark:text-muted-night">
                 {new Date(item.updatedAt).toLocaleString(locale === 'en' ? 'en-US' : 'zh-CN')}
               </Text>
-            </Pressable>
+            </AnimatedPressable>
           ) : (
-            <Pressable accessibilityRole="button"
+            <AnimatedPressable accessibilityRole="button"
+              entering={index < STAGGER_ITEMS ? FadeInDown.delay(index * 40) : undefined}
               className="flex-1 rounded-2xl border border-line bg-card p-2.5 active:bg-raised dark:bg-card-night dark:active:bg-raised-night"
               onPress={() => router.push({ pathname: '/project/[id]', params: { id: item.id } })}
               onLongPress={() => buildLongPressActions(item)}
@@ -266,7 +274,7 @@ export default function BookshelfScreen() {
               <Text className="mt-2 font-serif text-xs font-semibold text-ink dark:text-ink-night" numberOfLines={1}>
                 {item.title}
               </Text>
-            </Pressable>
+            </AnimatedPressable>
           )
         }
         ItemSeparatorComponent={view === 'list' ? () => <View className="h-2" /> : undefined}
