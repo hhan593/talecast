@@ -58,6 +58,11 @@ export default function CharacterDetailScreen() {
 
   return (
     <View className="flex-1 bg-paper px-4 py-4 dark:bg-paper-night">
+      {characters.error ? (
+        <Text className="mb-2 rounded-lg bg-danger-soft p-3 text-xs text-danger dark:bg-danger-nightsoft dark:text-danger-night">
+          {characters.error}
+        </Text>
+      ) : null}
       <View className="rounded-xl bg-card p-4 dark:bg-card-night">
         <View className="flex-row items-center justify-between">
           <Text className="text-lg font-bold text-ink dark:text-ink-night">

@@ -182,8 +182,28 @@ export default function CharactersScreen() {
         onPreview={(voice) => void generation.previewVoice(voice.voiceId)}
         previewingVoiceId={generation.previewingVoiceId}
         onSelect={(voice) => {
-          if (pickerTarget === 'narrator') void characters.bindNarrator(voice.voiceId);
-          else if (pickerTarget) void characters.bindCharacter(pickerTarget.characterId, voice.voiceId);
+          if (pickerTarget === 'narrator') {
+            void characters.bindNarrator(voice.voiceId);
+            return;
+          }
+          if (!pickerTarget) return;
+          const character = characters.characters?.find((c) => c.id === pickerTarget.characterId);
+          // 未确认角色绑定会被服务端拒绝（确认保护）——不再静默，给一键「确认并绑定」（用户实报「点音色没反应」）
+          if (character && !character.confirmed) {
+            Alert.alert(t('characters.unconfirmedTitle'), t('characters.unconfirmedBindHint'), [
+              { text: t('common.cancel'), style: 'cancel' },
+              {
+                text: t('characters.confirmAndBind'),
+                onPress: () => {
+                  void characters.confirm(pickerTarget.characterId).then(() => {
+                    void characters.bindCharacter(pickerTarget.characterId, voice.voiceId);
+                  });
+                },
+              },
+            ]);
+            return;
+          }
+          void characters.bindCharacter(pickerTarget.characterId, voice.voiceId);
         }}
         onClose={() => setPickerTarget(null)}
       />

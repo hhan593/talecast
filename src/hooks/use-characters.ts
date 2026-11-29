@@ -71,7 +71,11 @@ export function useCharacters(projectId: string) {
   const confirm = useCallback(
     (characterId: string) =>
       run(async () => {
-        await services.characters.confirmCharacter({ commandId: services.newCommandId(), characterId });
+        const result = await services.characters.confirmCharacter({ commandId: services.newCommandId(), characterId });
+        if (!result.ok) {
+          setError(result.error.message);
+          return;
+        }
         await refresh();
       }),
     [refresh, run, services],
@@ -81,7 +85,10 @@ export function useCharacters(projectId: string) {
     (characterId: string, newName: string) =>
       run(async () => {
         const result = await services.characters.renameCharacter(characterId, newName);
-        if (!result.ok) setError(result.error.message);
+        if (!result.ok) {
+          setError(result.error.message);
+          return; // 失败不刷新：refresh 成功路径会 setError(null) 把刚写的错误擦掉（issue 用户实报「点音色没反应」）
+        }
         await refresh();
       }),
     [refresh, run, services],
@@ -91,7 +98,10 @@ export function useCharacters(projectId: string) {
     (characterId: string) =>
       run(async () => {
         const result = await services.characters.deleteCharacter(characterId);
-        if (!result.ok) setError(result.error.message);
+        if (!result.ok) {
+          setError(result.error.message);
+          return;
+        }
         await refresh();
       }),
     [refresh, run, services],
@@ -107,7 +117,10 @@ export function useCharacters(projectId: string) {
           targetId: null,
           voiceId,
         });
-        if (!result.ok) setError(result.error.message);
+        if (!result.ok) {
+          setError(result.error.message);
+          return; // 失败不刷新：refresh 会把刚写的错误擦掉
+        }
         await refresh();
       }),
     [projectId, refresh, run, services],
@@ -123,7 +136,10 @@ export function useCharacters(projectId: string) {
           targetId: characterId,
           voiceId,
         });
-        if (!result.ok) setError(result.error.message);
+        if (!result.ok) {
+          setError(result.error.message);
+          return; // 失败不刷新：refresh 会把刚写的错误擦掉（未确认角色点音色「没反应」的根因）
+        }
         await refresh();
       }),
     [projectId, refresh, run, services],
@@ -158,7 +174,10 @@ export function useCharacters(projectId: string) {
           voiceId: binding.voiceId,
           providerParams: merged,
         });
-        if (!result.ok) setError(result.error.message);
+        if (!result.ok) {
+          setError(result.error.message);
+          return;
+        }
         await refresh();
       }),
     [bindingFor, narratorBinding, projectId, refresh, run, services],
