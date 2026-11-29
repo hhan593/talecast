@@ -79,6 +79,14 @@ function prosodyOrNull(json: string): import('@/domain/jobs').TtsProsody | undef
   return Object.keys(prosody).length > 0 ? prosody : undefined;
 }
 
+/** 任务活动事件（issue #146）：预生成在服务后台跑，UI 只 watch 自己发起的任务——
+ * 没有事件就无法让目录行反映后台任务。泵在每次受理/终态时广播。 */
+export interface GenerationJobActivity {
+  chapterId: string;
+  jobId: string;
+  status: 'running' | 'done' | 'failed';
+}
+
 export function createGenerationService(deps: GenerationDeps) {
   /** 取消标记：内存态（重启即清空，中断恢复走 markInterruptedJobsFailed） */
   const cancelledJobs = new Set<string>();
@@ -88,6 +96,10 @@ export function createGenerationService(deps: GenerationDeps) {
   const PREGEN_DEPTH = 10;
   const pregenQueue: Array<{ projectId: string; chapterId: string }> = [];
   let pregenPumping = false;
+  const jobActivityListeners = new Set<(event: GenerationJobActivity) => void>();
+  const emitJobActivity = (event: GenerationJobActivity): void => {
+    for (const listener of jobActivityListeners) listener(event);
+  };
   const pumpPregen = async (): Promise<void> => {
     if (pregenPumping) return;
     pregenPumping = true;
@@ -102,11 +114,17 @@ export function createGenerationService(deps: GenerationDeps) {
         });
         if (result.ok) {
           // 受理 ≠ 完成：轮询本章至终态再铺下一章，保证 provider 串行
+          emitJobActivity({ chapterId: head.chapterId, jobId: result.value.jobId, status: 'running' });
+          let terminal: 'done' | 'failed' = 'failed';
           for (;;) {
             const job = await deps.generationStore.getJob(result.value.jobId);
-            if (!job || job.status === 'done' || job.status === 'failed') break;
+            if (!job || job.status === 'done' || job.status === 'failed') {
+              terminal = job?.status === 'done' ? 'done' : 'failed';
+              break;
+            }
             await new Promise((resolve) => setTimeout(resolve, 250));
           }
+          emitJobActivity({ chapterId: head.chapterId, jobId: result.value.jobId, status: terminal });
         }
       }
     } finally {
@@ -407,6 +425,12 @@ export function createGenerationService(deps: GenerationDeps) {
       } catch {
         // 预生成失败静默：连播侧已有"下一章未生成即停"兜底
       }
+    },
+
+    /** 订阅任务活动（issue #146）：目录行据此实时反映后台预生成任务；返回退订函数 */
+    onJobActivity(listener: (event: GenerationJobActivity) => void): () => void {
+      jobActivityListeners.add(listener);
+      return () => jobActivityListeners.delete(listener);
     },
 
     /** 重试：只请求缺失/失败段（done 段直接跳过）——provider 请求数 = 缺失段数 */

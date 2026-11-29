@@ -152,6 +152,8 @@ export function useGeneration(projectId: string) {
     preview,
     previewVoice,
     previewingVoiceId,
+    /** 后台任务事件订阅（issue #146）：目录行据此显示「预生成中」与后台完成的状态点 */
+    onJobActivity: services.generation.onJobActivity,
     stopPreview: () => services.playback.stop(),
   };
 }

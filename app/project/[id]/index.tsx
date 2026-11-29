@@ -328,6 +328,27 @@ export default function ProjectWorkbenchScreen() {
       }
     });
   }, [projectId, services]);
+
+  // 后台预生成可见性（issue #146）：订阅服务任务事件——running 时行内显示「预生成中」，
+  // done 时写已生成表（与 UI watch 路径的写入天然去重）
+  const [pregenRunningId, setPregenRunningId] = useState<string | null>(null);
+  useEffect(() => {
+    const unsubscribe = generation.onJobActivity((event) => {
+      if (event.status === 'running') {
+        setPregenRunningId(event.chapterId);
+        return;
+      }
+      setPregenRunningId(null);
+      if (event.status !== 'done') return;
+      setAudioDone((prev) => {
+        if (prev[event.chapterId]) return prev;
+        const next = { ...prev, [event.chapterId]: true as const };
+        void services.settings.setSetting(`audio-done:${projectId}`, JSON.stringify(next));
+        return next;
+      });
+    });
+    return unsubscribe;
+  }, [generation, projectId, services]);
   const playWithAlert = useCallback(
     (chapterId: string) => {
       void playback.playChapter(chapterId).then((result) => {
@@ -948,12 +969,20 @@ export default function ProjectWorkbenchScreen() {
             generation.progress !== null &&
             generation.progress.chapterId === item.id &&
             (generation.progress.status === 'running' || generation.progress.status === 'pending');
-          const doneThis = !runningThis && audioDone[item.id] === true;
+          // 后台预生成（issue #146）：事件订阅驱动，行内显示「预生成中」
+          const pregenThis = !runningThis && pregenRunningId === item.id;
+          const doneThis = !runningThis && !pregenThis && audioDone[item.id] === true;
           return (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`${index + 1}. ${item.title}${
-              runningThis ? `, ${t('workbench.jobTitle')}` : doneThis ? `, ${t('workbench.audioDone')}` : ''
+              runningThis
+                ? `, ${t('workbench.jobTitle')}`
+                : pregenThis
+                  ? `, ${t('workbench.pregenRunning')}`
+                  : doneThis
+                    ? `, ${t('workbench.audioDone')}`
+                    : ''
             }`}
             className="rounded-xl bg-card px-4 py-3 active:bg-raised dark:bg-card-night dark:active:bg-raised-night"
             onPress={() => void openChapter(item.id)}
@@ -970,6 +999,8 @@ export default function ProjectWorkbenchScreen() {
                   )}
                   %
                 </Text>
+              ) : pregenThis ? (
+                <Text className="text-[10px] text-muted dark:text-muted-night">{t('workbench.pregenRunning')}</Text>
               ) : doneThis ? (
                 <View className="flex-row items-center gap-1">
                   <View className="h-1.5 w-1.5 rounded-full bg-ok" />
@@ -979,19 +1010,25 @@ export default function ProjectWorkbenchScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={
-                  runningThis ? t('workbench.jobTitle') : doneThis ? t('reader.playChapter') : t('workbench.generateChapter')
+                  runningThis
+                    ? t('workbench.jobTitle')
+                    : pregenThis
+                      ? t('workbench.pregenRunning')
+                      : doneThis
+                        ? t('reader.playChapter')
+                        : t('workbench.generateChapter')
                 }
                 className="h-9 w-9 items-center justify-center rounded-lg bg-raised dark:bg-raised-night"
                 hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                disabled={runningThis}
+                disabled={runningThis || pregenThis}
                 onPress={() => {
-                  if (runningThis) return;
+                  if (runningThis || pregenThis) return;
                   if (doneThis) playWithAlert(item.id);
                   else void startGenerationAlert(item.id);
                 }}
               >
                 <Ionicons
-                  name={runningThis ? 'hourglass-outline' : doneThis ? 'play-outline' : 'sparkles-outline'}
+                  name={runningThis || pregenThis ? 'hourglass-outline' : doneThis ? 'play-outline' : 'sparkles-outline'}
                   size={16}
                   color={inkColor}
                 />

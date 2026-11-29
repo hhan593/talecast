@@ -413,6 +413,29 @@ describe('v0.8.0 章节预生成', () => {
       expect(jobs.length).toBe(1);
     }
   }, 20000);
+
+  it('预生成广播任务事件：running→done，且串行（issue #146）', async () => {
+    const s = await setupWithImport(twelveChapterSample);
+    await bindNarrator(s);
+    const chapters = await s.library.listChapters('p1');
+    const events: Array<{ chapterId: string; status: string }> = [];
+    const unsubscribe = s.generation.onJobActivity((event) =>
+      events.push({ chapterId: event.chapterId, status: event.status }),
+    );
+    await s.generation.pregenUpcomingChapters('p1', chapters[0].id);
+    const deadline = Date.now() + 15000;
+    let doneCh2 = -1;
+    let runningCh3 = -1;
+    while (Date.now() < deadline) {
+      doneCh2 = events.findIndex((e) => e.chapterId === chapters[1].id && e.status === 'done');
+      runningCh3 = events.findIndex((e) => e.chapterId === chapters[2].id && e.status === 'running');
+      if (doneCh2 >= 0 && runningCh3 > doneCh2) break;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    unsubscribe();
+    expect(doneCh2).toBeGreaterThanOrEqual(0);
+    expect(runningCh3).toBeGreaterThan(doneCh2); // 串行：第二章 done 后第三章才 running
+  }, 20000);
 });
 
 describe('v0.9.0 对话分声', () => {
