@@ -4,6 +4,7 @@ import type {
   ReadingStateRepository,
   SettingsRepository } from '@/domain/ports';
 import { errError, errorMessage, err, ok, type Result } from '@/domain/result';
+import type { GenerationJobRecord } from '@/domain/types';
 import type { GenerationService } from '@/services/generation';
 
 
@@ -226,7 +227,14 @@ export function createPlaybackService(deps: PlaybackDeps) {
   /** 组建章播放队列：done 任务段按序回定位全文偏移（playChapter 与自动连播共用） */
   async function buildQueue(projectId: string, chapterId: string): Promise<Result<{ segmentCount: number }>> {
     const jobs = await deps.generationStore.listJobsByChapter(projectId, chapterId);
-    const doneJob = jobs.find((job) => job.status === 'done');
+    // 取最新 done（换音色重新生成会并存新旧两个 done 任务，必须播新音色那份；
+    // 注释曾写「最近一次」但 find 只取数组第一个，语义显式化）
+    const doneJob = jobs
+      .filter((job) => job.status === 'done')
+      .reduce<GenerationJobRecord | null>(
+        (latest, job) => (latest === null || job.updatedAt > latest.updatedAt ? job : latest),
+        null,
+      );
     if (!doneJob) return errError('noDoneAudio');
 
     const segments = (await deps.generationStore.listSegments(doneJob.id)).filter(

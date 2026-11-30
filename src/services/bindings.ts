@@ -1,6 +1,6 @@
 import { buildProsodyJson, type TtsProsody } from '@/domain/jobs';
 import { resolveIdempotent, type Command } from '@/domain/commands';
-import type { BindingRepository, CharacterRepository, ReceiptStore } from '@/domain/ports';
+import type { BindingRepository, CharacterRepository, ReceiptStore, SettingsRepository } from '@/domain/ports';
 import { errError, errorMessage, err, ok, type Result } from '@/domain/result';
 import type { BindingRecord, BindingTargetType } from '@/domain/types';
 
@@ -15,6 +15,9 @@ export interface BindingDeps {
   bindingRepository: BindingRepository;
   characterRepository: CharacterRepository;
   receiptStore: ReceiptStore;
+  /** 可选（issue 用户实报「换音色后声音没变」）：绑定写入成功即清该书「已生成」状态点键，
+   * 目录行全部退回待生成态，引导用户重新生成——否则旧行仍显示已生成，用户直接听旧音色音频。 */
+  settingsRepository?: SettingsRepository;
 }
 
 export interface BindVoiceCommand extends Omit<Command, 'expectedRevision'> {
@@ -47,6 +50,10 @@ export function createBindingsService(deps: BindingDeps) {
             voiceId: command.voiceId,
             providerParamsJson: buildProsodyJson(command.providerParams ?? {}),
           });
+          // 绑定（音色/语速/音量）变更后，该书已生成的音频全是旧音色——清「已生成」
+          // 状态点键，目录行退回待生成态引导重新生成（用户实报「切换之后声音没有变」：
+          // 旧行仍显示已生成 + 预生成窗口铺满旧音色章节，用户直接听自然觉得没变）
+          await deps.settingsRepository?.set(`audio-done:${command.projectId}`, '{}');
           await deps.receiptStore.put({
             commandId: command.commandId,
             result: ok(binding),

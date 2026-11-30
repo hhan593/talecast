@@ -169,6 +169,7 @@ const services = {
     bindingRepository: adapters.bindingRepository,
     characterRepository: adapters.characterRepository,
     receiptStore: adapters.receiptStore,
+    settingsRepository: adapters.settingsRepository,
   }),
   generation: generationService,
   export: createExportService({
