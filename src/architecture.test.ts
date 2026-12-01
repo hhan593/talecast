@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -96,12 +96,11 @@ describe('架构依赖方向守卫', () => {
     expect(violations).toEqual([]);
   });
 
-  it('版本号三处同步：package.json / app.json / build.gradle 与 tag 推导规则一致', () => {
+  it('版本号同步：package.json / app.json（本地 gradle 存在时一并核对）', () => {
     // release.yml 从 tag 注入版本与 versionCode 后 prebuild 覆盖 gradle；
-    // 仓库内三处若不同步，本地构建会装不上更高版本（Android 按 versionCode 判新旧）。
+    // android/ 不入仓（.gitignore），CI 的 push 门禁没有该文件，只有发布前 prebuild 才有。
     const pkg = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf-8'));
     const app = JSON.parse(readFileSync(join(process.cwd(), 'app.json'), 'utf-8'));
-    const gradle = readFileSync(join(process.cwd(), 'android/app/build.gradle'), 'utf-8');
 
     const version = String(pkg.version);
     expect(version).toMatch(/^\d+\.\d+\.\d+/);
@@ -110,8 +109,13 @@ describe('架构依赖方向守卫', () => {
 
     expect(app.expo.version).toBe(version);
     expect(app.expo.android.versionCode).toBe(versionCode);
-    expect(gradle).toContain(`versionCode ${versionCode}`);
-    expect(gradle).toContain(`versionName "${version}"`);
+
+    const gradlePath = join(process.cwd(), 'android/app/build.gradle');
+    if (existsSync(gradlePath)) {
+      const gradle = readFileSync(gradlePath, 'utf-8');
+      expect(gradle).toContain(`versionCode ${versionCode}`);
+      expect(gradle).toContain(`versionName "${version}"`);
+    }
   });
 
   it('track-player 原生补丁保留 RN 0.88 新架构必需的三处修复', () => {

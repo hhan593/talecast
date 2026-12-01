@@ -26,7 +26,7 @@ TaleCast 是在移动端对这些创意的**全新实现**：不复用 CastGlean
 
 本轮为稳定性与体验补丁：章节标题变体识别（#148）、角色绑定失败可见（#149）、换音色 `UNIQUE` 约束修复（#153）、预生成任务目录行可见（#146）、换音色后状态点与播放任务同步（#166），以及 #135 体验清单收尾（拆章前后文预览、语速/音量直选、审阅 excerpt、书架错落入场）。当前唯一 open issue 为 #64，代码侧已完成，待真机按 issue 内清单验收后关闭。
 
-质量门（本地 + CI 双重执行）：`pnpm typecheck` 0 错误；`pnpm test` 273 项全绿（41 个测试文件）；`src/architecture.test.ts` 6 条守卫（4 条依赖方向 + 1 条三处版本同步 + 1 条原生补丁保留）；`pnpm lint` 0 错误（98 条警告：React Compiler 家族观察项 + 少量常规项，规则已降级记录、不阻塞门禁）。[CI](.github/workflows/ci.yml) 在 push/PR 上跑 typecheck + test + lint，[release.yml](.github/workflows/release.yml) 在 tag 上构建并发布 APK（版本号与 `android.versionCode` 由 tag 注入，并由守卫测试核对三处一致）。
+质量门（本地 + CI 双重执行）：`pnpm typecheck` 0 错误；`pnpm test` 273 项全绿（41 个测试文件）；`src/architecture.test.ts` 6 条守卫（4 条依赖方向 + 1 条版本同步〔本地含 gradle〕+ 1 条原生补丁保留）；`pnpm lint` 0 错误（98 条警告：React Compiler 家族观察项 + 少量常规项，规则已降级记录、不阻塞门禁）。[CI](.github/workflows/ci.yml) 在 push/PR 上跑 typecheck + test + lint，[release.yml](.github/workflows/release.yml) 在 tag 上构建并发布 APK（版本号与 `android.versionCode` 由 tag 注入，并由守卫测试核对；`android/` 不入仓，本地 prebuild 后再核对 gradle）。
 
 ### 功能里程碑
 
