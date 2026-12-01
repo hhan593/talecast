@@ -96,6 +96,24 @@ describe('架构依赖方向守卫', () => {
     expect(violations).toEqual([]);
   });
 
+  it('版本号三处同步：package.json / app.json / build.gradle 与 tag 推导规则一致', () => {
+    // release.yml 从 tag 注入版本与 versionCode 后 prebuild 覆盖 gradle；
+    // 仓库内三处若不同步，本地构建会装不上更高版本（Android 按 versionCode 判新旧）。
+    const pkg = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf-8'));
+    const app = JSON.parse(readFileSync(join(process.cwd(), 'app.json'), 'utf-8'));
+    const gradle = readFileSync(join(process.cwd(), 'android/app/build.gradle'), 'utf-8');
+
+    const version = String(pkg.version);
+    expect(version).toMatch(/^\d+\.\d+\.\d+/);
+    const [major, minor, patch] = version.split('-')[0].split('+')[0].split('.').map(Number);
+    const versionCode = major * 10000 + minor * 100 + patch;
+
+    expect(app.expo.version).toBe(version);
+    expect(app.expo.android.versionCode).toBe(versionCode);
+    expect(gradle).toContain(`versionCode ${versionCode}`);
+    expect(gradle).toContain(`versionName "${version}"`);
+  });
+
   it('track-player 原生补丁保留 RN 0.88 新架构必需的三处修复', () => {
     const patch = readFileSync(
       join(process.cwd(), 'patches/react-native-track-player@4.1.2.patch'),

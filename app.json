@@ -18,7 +18,7 @@
     },
     "android": {
       "package": "com.hhan593.talecast",
-      "versionCode": 2102,
+      "versionCode": 2110,
       "adaptiveIcon": {
         "backgroundColor": "#F6F1E7",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
