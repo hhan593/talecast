@@ -94,7 +94,6 @@ export default function ProjectWorkbenchScreen() {
   // 阅读器右侧抽屉（issue #90）：··· 改开更多菜单，角色中心/助手从阅读器可达
   const [readerDrawerOpen, setReaderDrawerOpen] = useState(false);
   // 目录左侧抽屉（issue #94）：底栏「目录」从左滑出章节列表
-  const [catalogDrawerOpen, setCatalogDrawerOpen] = useState(false);
   const [current, setCurrent] = useState<{
     chapter: Chapter;
     chapterText: string;
@@ -267,9 +266,15 @@ export default function ProjectWorkbenchScreen() {
       const target = chapters[chapterIndex + delta];
       if (!target) return;
       setHighlightRange(null);
+      // 听书中切章：同步切播放源；下一章无音频时 playChapter 失败不改当前播放，仅 toast 提示
+      if (playback.state.chapterId === current?.chapter.id && playback.state.status === 'playing') {
+        void playback.playChapter(target.id).then((r) => {
+          if (!r.ok) setToastMsg(r.error.message);
+        });
+      }
       void openChapter(target.id, target.startOffset);
     },
-    [chapters, chapterIndex, openChapter],
+    [chapters, chapterIndex, openChapter, current, playback],
   );
   const seekChapter = useCallback(
     (index: number) => {
@@ -762,13 +767,22 @@ export default function ProjectWorkbenchScreen() {
         }}
         onDeleteBookmark={(bookmarkId) => void bookmarks.remove(bookmarkId)}
         onOpenDrawer={() => setReaderDrawerOpen(true)}
-        onOpenCatalog={() => setCatalogDrawerOpen(true)}
+        onOpenCatalog={() => undefined}
+        catalogChapters={chapters.map((c) => ({ id: c.id, title: c.title }))}
+        catalogIndex={Math.max(chapterIndex, 0)}
+        onSeekCatalogChapter={seekChapter}
         narratorVoiceName={bookVoices.voiceName(bookVoices.narratorBinding?.voiceId ?? null)}
         narratorVoiceId={bookVoices.narratorBinding?.voiceId ?? null}
         voices={bookVoices.voices}
         voicesRefreshing={bookVoices.busy}
         onRefreshVoices={() => void bookVoices.refreshVoices()}
-        onPickNarratorVoice={(voiceId) => void bookVoices.bindNarrator(voiceId)}
+        onPickNarratorVoice={(voiceId) => void bookVoices.bindNarrator(voiceId).then((result) => {
+          if (result?.ok) {
+            void generation.start(current.chapter.id).then((gen) => {
+              if (gen?.ok) setToastMsg(t('workbench.generateStarted'));
+            });
+          }
+        })}
         onPreviewVoice={(voiceId) => void generation.previewVoice(voiceId)}
         previewingVoiceId={generation.previewingVoiceId}
         onPlayChapter={() => playWithAlert(current.chapter.id)}
@@ -810,44 +824,6 @@ export default function ProjectWorkbenchScreen() {
             setView('assistant');
           },
         })}
-      </SideDrawer>
-      {/* 目录左侧抽屉（issue #94）：底栏「目录」从左滑出章节列表，当前章高亮 */}
-      <SideDrawer side="left" open={catalogDrawerOpen} onClose={() => setCatalogDrawerOpen(false)}>
-        <Text className="mb-2 text-xs text-muted dark:text-muted-night">
-          {t('reader.catalog')} · {Math.max(chapterIndex, 0) + 1}/{chapters.length}
-        </Text>
-        <FlatList
-          className="flex-1"
-          data={chapters}
-          keyExtractor={(item) => item.id}
-          renderItem={({ item, index }) => {
-            const active = index === chapterIndex;
-            return (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                className={`flex-row items-center rounded-lg px-3 py-2.5 ${
-                  active ? 'bg-accent-soft dark:bg-accent-nightsoft' : ''
-                }`}
-                onPress={() => {
-                  setCatalogDrawerOpen(false);
-                  if (!active) seekChapter(index);
-                }}
-              >
-                <Text className={`mr-3 w-7 text-xs ${active ? 'text-accent dark:text-accent-night' : 'text-faint'}`}>
-                  {index + 1}
-                </Text>
-                <Text
-                  className={`flex-1 text-sm ${active ? 'font-semibold text-accent dark:text-accent-night' : 'text-ink dark:text-ink-night'}`}
-                  numberOfLines={1}
-                >
-                  {item.title}
-                </Text>
-                {active ? <Ionicons name="checkmark" size={14} color="#B5442D" /> : null}
-              </Pressable>
-            );
-          }}
-        />
       </SideDrawer>
       </View>
     );
