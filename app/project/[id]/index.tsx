@@ -267,9 +267,15 @@ export default function ProjectWorkbenchScreen() {
       const target = chapters[chapterIndex + delta];
       if (!target) return;
       setHighlightRange(null);
+      // 听书中切章：同步切播放源；下一章无音频时 playChapter 失败不改当前播放，仅 toast 提示
+      if (playback.state.chapterId === current?.chapter.id && playback.state.status === 'playing') {
+        void playback.playChapter(target.id).then((r) => {
+          if (!r.ok) setToastMsg(r.error.message);
+        });
+      }
       void openChapter(target.id, target.startOffset);
     },
-    [chapters, chapterIndex, openChapter],
+    [chapters, chapterIndex, openChapter, current, playback],
   );
   const seekChapter = useCallback(
     (index: number) => {
@@ -768,7 +774,13 @@ export default function ProjectWorkbenchScreen() {
         voices={bookVoices.voices}
         voicesRefreshing={bookVoices.busy}
         onRefreshVoices={() => void bookVoices.refreshVoices()}
-        onPickNarratorVoice={(voiceId) => void bookVoices.bindNarrator(voiceId)}
+        onPickNarratorVoice={(voiceId) => void bookVoices.bindNarrator(voiceId).then((result) => {
+          if (result?.ok) {
+            void generation.start(current.chapter.id).then((gen) => {
+              if (gen?.ok) setToastMsg(t('workbench.generateStarted'));
+            });
+          }
+        })}
         onPreviewVoice={(voiceId) => void generation.previewVoice(voiceId)}
         previewingVoiceId={generation.previewingVoiceId}
         onPlayChapter={() => playWithAlert(current.chapter.id)}

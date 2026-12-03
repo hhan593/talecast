@@ -33,10 +33,10 @@ export function useCharacters(projectId: string) {
     void refresh();
   }, [refresh]);
 
-  const run = useCallback(async (action: () => Promise<unknown>) => {
+  const run = useCallback(async <T,>(action: () => Promise<T>): Promise<T | undefined> => {
     setBusy(true);
     try {
-      await action();
+      return await action();
     } finally {
       setBusy(false);
     }
@@ -119,9 +119,10 @@ export function useCharacters(projectId: string) {
         });
         if (!result.ok) {
           setError(result.error.message);
-          return; // 失败不刷新：refresh 会把刚写的错误擦掉
+          return result; // 失败不刷新：refresh 会把刚写的错误擦掉
         }
         await refresh();
+        return result; // 供工作台换音色成功后自动重生成当前章（保留 Result 给调用方判断）
       }),
     [projectId, refresh, run, services],
   );
