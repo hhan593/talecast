@@ -3,6 +3,18 @@ packages: []
 # issue #80：better-sqlite3 原生绑定用于 SQLite 适配器的真实 SQL 测试
 allowBuilds:
   better-sqlite3: true
+minimumReleaseAgeExclude:
+  - '@expo/cli@58.1.23'
+  - '@expo/metro-config@58.0.25'
+  - '@expo/metro-file-map@58.0.8'
+  - '@expo/router-server@58.0.25'
+  - babel-preset-expo@58.0.28
+  - expo-file-system@58.0.16
+  - expo-modules-core@58.2.1
+  - expo-server@58.1.1
+  - expo@58.1.1
+  - '@expo/metro-runtime@58.0.18'
+  - expo-router@58.0.34
 patchedDependencies:
   react-native-track-player@4.1.2: patches/react-native-track-player@4.1.2.patch
 # NativeWind 的 babel 产物直接 import 'react-native-css-interop/jsx-runtime'（传递依赖），
