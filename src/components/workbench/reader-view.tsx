@@ -206,8 +206,12 @@ export interface ReaderViewProps {
   onPageChange(charOffset: number): void;
   /** 顶栏 ···：打开更多菜单抽屉（角色中心/书籍助手/听书，issue #90） */
   onOpenDrawer(): void;
-  /** 底栏「目录」：打开左侧章节抽屉（issue #94，不再用底部面板） */
+  /** 底栏「目录」：打开底部升起的章节面板（#171 从左侧抽屉改回底部，与其它入口同向） */
   onOpenCatalog(): void;
+  /** 目录面板数据（#171）：章节列表、当前索引、跳章回调 */
+  catalogChapters: { id: string; title: string }[];
+  catalogIndex: number;
+  onSeekCatalogChapter(index: number): void;
   /** 旁白音色（issue #124）：当前音色名 / 音色列表 / 列表刷新 / 选择即绑定；#132 增试听与选中标识 */
   narratorVoiceName: string | null;
   narratorVoiceId?: string | null;
@@ -231,10 +235,10 @@ const MARGIN_KEYS: MarginKey[] = ['narrow', 'standard', 'wide'];
 const FONT_FAMILY_KEYS: FontFamilyKey[] = ['serif', 'sans', 'system'];
 const PAGE_TURN_KEYS: PageTurnStyle[] = ['slide', 'cover', 'curl', 'vertical', 'none'];
 
-/** 底部升起的面板（同一时刻只开一个；目录改走左侧抽屉，issue #94） */
-type Sheet = 'none' | 'bookmarks' | 'settings' | 'listen';
+/** 底部升起的面板（同一时刻只开一个；#171 目录亦改回底部升起） */
+type Sheet = 'none' | 'catalog' | 'bookmarks' | 'settings' | 'listen';
 /** 设置面板内的二级展开行 */
-type ExtraRow = 'none' | 'spacing' | 'more';
+type ExtraRow = 'none' | 'spacing' | 'more' | 'background';
 
 export function ReaderView(props: ReaderViewProps) {
   // t 绑定 React state，避免模块级 locale 与界面语言不同步
@@ -804,8 +808,8 @@ export function ReaderView(props: ReaderViewProps) {
           </Pressable>
         </View>
 
-        {/* 第二行：字号 A- / 档位 / A+ */}
-        <View className="mb-2 flex-row items-center gap-2">
+        {/* 第二行：字号 A- / 档位 / A+（#170：档位下显示当前数值锚点） */}
+        <View className="mb-1 flex-row items-center gap-2">
           {fontStepButton('A-', -1)}
           {renderSegmented(
             FONT_SIZE_KEYS.map((key) => ({ key, label: t(sizeLabels[key]) })),
@@ -813,6 +817,9 @@ export function ReaderView(props: ReaderViewProps) {
             props.onSelectFontSize,
           )}
           {fontStepButton('A+', 1)}
+        </View>
+        <View className="mb-2 flex-row justify-center">
+          <Text className={`text-[10px] ${theme.muted}`}>{`${fontSize} px`}</Text>
         </View>
 
         {/* 第三行：背景四色点 */}
@@ -847,8 +854,45 @@ export function ReaderView(props: ReaderViewProps) {
               );
             })}
           </View>
-          <Text className={`text-[11px] ${theme.muted}`}>{t('reader.background')}</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('reader.background')}
+            onPress={() => {
+              hapticLight();
+              setExtraRow(extraRow === 'background' ? 'none' : 'background');
+              showControls();
+            }}
+            className={`flex-row items-center gap-0.5 rounded-xl px-2.5 py-1.5 ${extraRow === 'background' ? theme.action : theme.bg}`}
+          >
+            <Text className={`text-[11px] ${extraRow === 'background' ? theme.actionText : theme.text}`}>
+              {t('reader.background')}
+            </Text>
+            <Ionicons
+              name={extraRow === 'background' ? 'chevron-down' : 'chevron-forward'}
+              size={12}
+              color={extraRow === 'background' ? theme.actionHex : theme.mutedHex}
+            />
+          </Pressable>
         </View>
+
+        {extraRow === 'background' ? (
+          <View className="mb-2 rounded-xl px-1 py-1.5">
+            {renderSegRow(
+              t('reader.theme'),
+              THEME_CYCLE.map((key) => ({
+                key,
+                label: t(
+                  key === 'paper' ? 'reader.themePaper'
+                    : key === 'green' ? 'reader.themeGreen'
+                      : key === 'white' ? 'reader.themeWhite'
+                        : 'reader.themeNight',
+                ),
+              })),
+              props.theme,
+              props.onSelectTheme,
+            )}
+          </View>
+        ) : null}
 
         {/* 第四行：翻页动画 + 间距 */}
         <View className="mb-2 flex-row items-center gap-2">
@@ -1034,7 +1078,48 @@ export function ReaderView(props: ReaderViewProps) {
   };
 
   // ---------------------------------------------------------------- 其他面板
-  // 目录改走左侧抽屉（issue #94）：由父级渲染，此处不再有 catalog 面板
+
+  /** 目录面板（#171）：从父级左侧抽屉迁到此处底部升起，与其它三入口同向 */
+  const renderCatalogSheet = () => (
+    <View className="px-3 pb-3 pt-2.5">
+      <View className="mb-2 flex-row items-center justify-between">
+        <Text className={`text-[11px] ${theme.muted}`}>
+          {t('reader.catalog')} · {Math.max(props.catalogIndex, 0) + 1}/{props.catalogChapters.length}
+        </Text>
+      </View>
+      <ScrollView nestedScrollEnabled className="max-h-[50vh]">
+        {props.catalogChapters.map((chapter, index) => {
+          const active = index === props.catalogIndex;
+          return (
+            <Pressable
+              key={chapter.id}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              className={`flex-row items-center rounded-lg px-3 py-2.5 ${
+                active ? 'bg-accent-soft dark:bg-accent-nightsoft' : ''
+              }`}
+              onPress={() => {
+                hapticLight();
+                closeSheet();
+                if (!active) props.onSeekCatalogChapter(index);
+              }}
+            >
+              <Text className={`mr-3 w-7 text-xs ${active ? 'text-accent dark:text-accent-night' : 'text-faint'}`}>
+                {index + 1}
+              </Text>
+              <Text
+                className={`flex-1 text-sm ${active ? 'font-semibold text-accent dark:text-accent-night' : 'text-ink dark:text-ink-night'}`}
+                numberOfLines={1}
+              >
+                {chapter.title}
+              </Text>
+              {active ? <Ionicons name="checkmark" size={14} color="#B5442D" /> : null}
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+    </View>
+  );
 
   const renderBookmarksSheet = () => (
     <View className="px-3 pb-3 pt-2.5">
@@ -1207,6 +1292,8 @@ export function ReaderView(props: ReaderViewProps) {
 
   const renderSheetBody = () => {
     switch (sheet) {
+      case 'catalog':
+        return renderCatalogSheet();
       case 'settings':
         return renderSettingsSheet();
       case 'bookmarks':
@@ -1618,7 +1705,8 @@ export function ReaderView(props: ReaderViewProps) {
             {renderEntry({
               icon: 'list',
               label: t('reader.catalog'),
-              onPress: () => props.onOpenCatalog(),
+              active: sheet === 'catalog',
+              onPress: () => openSheet('catalog'),
             })}
             {renderEntry({
               icon: 'bookmarks-outline',
@@ -1719,7 +1807,9 @@ const styles = StyleSheet.create({
   },
   listenBall: {
     right: 6,
-    top: '42%',
+    // #172：从 top:'42%' 改为底部锚定，避免短章时压住正文末行；
+    // 抬到底栏两行之上，工具条收起时也保持在同一位置，不悬空。
+    bottom: 150,
     // 悬浮球压在正文之上，给一点投影让它在任何底色上都立得住
     shadowColor: '#000000',
     shadowOpacity: 0.18,
