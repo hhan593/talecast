@@ -6,6 +6,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  Switch,
   Text,
   TextInput,
   useColorScheme,
@@ -56,7 +57,9 @@ export default function SettingsScreen() {
   const [model, setModel] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [hasApiKey, setHasApiKey] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  // 反馈分区（#174）：数据区与折叠的 LLM 表单各自持有提示，避免展开后看到别处的旧提示
+  const [dataNotice, setDataNotice] = useState<string | null>(null);
+  const [llmNotice, setLlmNotice] = useState<string | null>(null);
   const [usage, setUsage] = useState<{ ttsOk: number; ttsFailed: number; llmOk: number; llmFailed: number } | null>(null);
   // 服务连接默认折叠：只读用户不碰 LLM 配置，展开才见表单（issue #60）
   const [svcOpen, setSvcOpen] = useState(false);
@@ -88,13 +91,13 @@ export default function SettingsScreen() {
   const save = useCallback(() => {
     void (async () => {
       if (endpoint.trim().length === 0 || model.trim().length === 0) {
-        setNotice(t('settings.endpointRequired'));
+        setLlmNotice(t('settings.endpointRequired'));
         return;
       }
       await services.settings.saveLlmConfig({ endpoint, model, apiKey });
       setApiKey(''); // 不回显密钥
       await reload();
-      setNotice(t('settings.saved'));
+      setLlmNotice(t('settings.saved'));
     })();
   }, [endpoint, model, apiKey, reload, services]);
 
@@ -103,25 +106,35 @@ export default function SettingsScreen() {
     <Text className="mb-1.5 mt-6 text-xs font-semibold tracking-wide text-faint">{label}</Text>
   );
 
-  /** 开关行：label 开/关，写回经 setter + settings 持久化 */
-  const toggleRow = (key: string, label: string, value: boolean, setter: (next: boolean) => void) => (
-    <Pressable
-      key={key}
-      accessibilityRole="switch"
-      accessibilityState={{ checked: value }}
-      className="flex-row items-center justify-between rounded-lg bg-raised px-3 py-2.5 dark:bg-card-night"
-      onPress={() => {
-        const next = !value;
-        setter(next);
-        void services.settings.setSetting(key, next ? 'on' : 'off');
-      }}
-    >
-      <Text className="flex-1 text-sm text-ink dark:text-ink-night">{label}</Text>
-      <Text className={`text-xs font-semibold ${value ? 'text-accent' : 'text-faint'}`}>
-        {value ? t('common.on') : t('common.off')}
-      </Text>
-    </Pressable>
-  );
+  /** 开关行：视觉 Switch + 文字状态，写回经 setter + settings 持久化（#176） */
+  const toggleRow = (key: string, label: string, value: boolean, setter: (next: boolean) => void) => {
+    const toggle = () => {
+      const next = !value;
+      setter(next);
+      void services.settings.setSetting(key, next ? 'on' : 'off');
+    };
+    return (
+      <Pressable
+        key={key}
+        accessibilityRole="switch"
+        accessibilityState={{ checked: value }}
+        className="flex-row items-center justify-between rounded-lg bg-raised px-3 py-2.5 dark:bg-card-night"
+        onPress={toggle}
+      >
+        <Text className="flex-1 text-sm text-ink dark:text-ink-night">{label}</Text>
+        <Text className="mr-2 text-xs text-faint">{value ? t('common.on') : t('common.off')}</Text>
+        {/* Switch 仅作视觉展示，点击统一由父 Pressable 处理，避免冒泡双触发 */}
+        <Switch
+          value={value}
+          onValueChange={() => undefined}
+          trackColor={{ false: colorScheme === 'dark' ? '#4A4238' : '#D3D1C7', true: '#B5442D' }}
+          thumbColor="#FFFFFF"
+          ios_backgroundColor={colorScheme === 'dark' ? '#4A4238' : '#D3D1C7'}
+          accessible={false}
+        />
+      </Pressable>
+    );
+  };
 
   return (
     <ScrollView
@@ -222,12 +235,12 @@ export default function SettingsScreen() {
               void services.backup
                 .exportAndShare()
                 .then((result) => {
-                  if (!result.ok) setNotice(result.error.message);
+                  if (!result.ok) setDataNotice(result.error.message);
                 })
                 .finally(() => setBackupBusy(false));
             }}
           >
-            <Text className="font-semibold text-white">{t('settings.exportBackup')}</Text>
+            <Text className="text-sm font-semibold text-white">{t('settings.exportBackup')}</Text>
           </Pressable>
           <Pressable accessibilityRole="button"
             className="flex-1 items-center rounded-xl bg-raised py-2.5 dark:bg-card-night"
@@ -252,8 +265,8 @@ export default function SettingsScreen() {
                               skipped: v.skippedAnnotations,
                             });
                           }
-                          setNotice(message);
-                        } else setNotice(result.error.message);
+                          setDataNotice(message);
+                        } else setDataNotice(result.error.message);
                       })
                       .finally(() => setBackupBusy(false));
                   },
@@ -261,12 +274,12 @@ export default function SettingsScreen() {
               ]);
             }}
           >
-            <Text className="text-sm text-ink dark:text-ink-night">{t('settings.importBackup')}</Text>
+            <Text className="text-sm font-semibold text-ink dark:text-ink-night">{t('settings.importBackup')}</Text>
           </Pressable>
         </View>
         <Text className="mt-2 text-xs text-faint">{t('settings.backupHint')}</Text>
         {/* 备份/恢复反馈就近展示：LLM 折叠时也不可见性丢失（#77） */}
-        {notice ? <Text className="mt-2 text-xs text-muted dark:text-muted-night">{notice}</Text> : null}
+        {dataNotice ? <Text className="mt-2 text-xs text-muted dark:text-muted-night">{dataNotice}</Text> : null}
 
         <View className="mt-3 flex-row items-center justify-between rounded-lg bg-raised px-3 py-2.5 dark:bg-card-night">
           <Text className="flex-1 text-sm text-ink dark:text-ink-night">
@@ -297,7 +310,16 @@ export default function SettingsScreen() {
             accessibilityLabel={t('settings.crashClear')}
             className="rounded-lg bg-danger-soft px-3 py-1.5 dark:bg-danger-nightsoft"
             onPress={() => {
-              void services.crashLog.clear().then(() => setCrashEntries([]));
+              Alert.alert(t('settings.crashClear'), t('settings.crashClearConfirm'), [
+                { text: t('common.cancel'), style: 'cancel' },
+                {
+                  text: t('settings.crashClear'),
+                  style: 'destructive',
+                  onPress: () => {
+                    void services.crashLog.clear().then(() => setCrashEntries([]));
+                  },
+                },
+              ]);
             }}
           >
             <Ionicons name="trash-outline" size={14} color={colorScheme === 'dark' ? '#E08A8A' : '#B5442D'} />
@@ -386,7 +408,7 @@ export default function SettingsScreen() {
               <Pressable accessibilityRole="button" className="items-center rounded-xl bg-accent py-2.5 active:bg-accent-deep" onPress={save}>
                 <Text className="font-semibold text-white">{t('settings.save')}</Text>
               </Pressable>
-              {notice ? <Text className="text-xs text-muted dark:text-muted-night">{notice}</Text> : null}
+              {llmNotice ? <Text className="text-xs text-muted dark:text-muted-night">{llmNotice}</Text> : null}
             </View>
           )
         ) : null}
