@@ -87,6 +87,7 @@ async function setupWithGeneratedChapter(audioPlayerOverride?: FakeAudioPlayer) 
     audioPlayer,
     audioFileStore: audio,
     generationStore,
+    projectRepository: projects,
     libraryQuery,
     settingsRepository,
     readingStateRepository: readingStates,
@@ -112,6 +113,9 @@ describe('P3 播放服务', () => {
     const state = s.playback.getState();
     expect(state.status).toBe('playing');
     expect(state.queueOffsets.length).toBe(total);
+    // 偏移来自计划阶段固化的段记录，而非文本反查（A13）
+    const planned = await s.generationStore.listSegments(s.started.value.jobId);
+    expect(state.queueOffsets).toEqual(planned.map((segment) => segment.startOffset));
     // 偏移映射单调递增
     for (let i = 1; i < state.queueOffsets.length; i++) {
       expect(state.queueOffsets[i]).toBeGreaterThan(state.queueOffsets[i - 1]);
@@ -138,6 +142,33 @@ describe('P3 播放服务', () => {
     }
   });
 
+  it('锁屏元数据：load 带章节标题与书名（A10）', async () => {
+    const s = await setupWithGeneratedChapter();
+    const played = await s.playback.playChapter('p1', s.chapters[0].id);
+    expect(played.ok).toBe(true);
+    expect(s.audioPlayer.loadedMeta[0]).toEqual({
+      title: s.chapters[0].title,
+      artist: '示例',
+    });
+  });
+
+  it('远程下一段按键映射到段队列（A10）', async () => {
+    const s = await setupWithGeneratedChapter();
+    await s.playback.playChapter('p1', s.chapters[0].id);
+    const before = s.playback.getState().segmentIndex;
+    s.audioPlayer.fireNext();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(s.playback.getState().segmentIndex).toBe(before + 1);
+  });
+
+  it('播放器端口可查询位置与时长（A12）', async () => {
+    const s = await setupWithGeneratedChapter();
+    s.audioPlayer.durationMs = 4200;
+    s.audioPlayer.fireProgress(1234);
+    expect(await s.audioPlayer.getPosition()).toBe(1234);
+    expect(await s.audioPlayer.getDuration()).toBe(4200);
+  });
+
   it('seekToSegment：跨段跳转加载对应文件并更新高亮偏移', async () => {
     const s = await setupWithGeneratedChapter();
     const played = await s.playback.playChapter('p1', s.chapters[0].id);
@@ -151,6 +182,59 @@ describe('P3 播放服务', () => {
     expect(state.segmentIndex).toBe(total - 1);
     expect(state.segmentStartOffset).toBe(state.queueOffsets[total - 1]);
     expect(s.audioPlayer.loaded.length).toBe(2); // 初始 + 跳转
+  });
+
+  it('playChapter 从保存的段序号与段内偏移续播（A2）', async () => {
+    const s = await setupWithGeneratedChapter();
+    const played = await s.playback.playChapter('p1', s.chapters[0].id, 1, 750);
+    expect(played.ok).toBe(true);
+    if (!played.ok) return;
+    expect(s.playback.getState().segmentIndex).toBe(1);
+    expect(s.audioPlayer.seeks).toContain(750);
+    const persisted = await s.readingStates.get('p1');
+    expect(persisted?.audioSegmentOrdinal).toBe(1);
+    expect(persisted?.audioOffsetMs).toBe(750);
+  });
+
+  it('段跳转后保持倍速，不再回退到 1.0×（A3）', async () => {
+    const s = await setupWithGeneratedChapter();
+    const played = await s.playback.playChapter('p1', s.chapters[0].id);
+    expect(played.ok).toBe(true);
+    if (!played.ok) return;
+    await s.playback.setRate(1.5);
+    expect(s.audioPlayer.rate).toBe(1.5);
+    await s.playback.seekToSegment(1);
+    expect(s.audioPlayer.rate).toBe(1.5);
+  });
+
+  it('失败段不进入播放队列（A4）', async () => {
+    const s = await setupWithGeneratedChapter();
+    const job = (await s.generationStore.listJobsByChapter('p1', s.chapters[0].id))[0];
+    const segments = await s.generationStore.listSegments(job.id);
+    await s.generationStore.updateSegment(segments[0].id, { status: 'failed', filePath: null, error: '模拟失败' });
+
+    const played = await s.playback.playChapter('p1', s.chapters[0].id);
+    expect(played.ok).toBe(true);
+    if (!played.ok) return;
+    expect(played.value.segmentCount).toBe(segments.length - 1);
+  });
+
+  it('等待段就绪失败：回到 idle 并透出错误（A4）', async () => {
+    const s = await setupWithGeneratedChapter();
+    const job = (await s.generationStore.listJobsByChapter('p1', s.chapters[0].id))[0];
+    const segments = await s.generationStore.listSegments(job.id);
+    await s.generationStore.updateJob(job.id, { status: 'running' });
+    await s.generationStore.updateSegment(segments[0].id, { status: 'pending', filePath: null });
+    const original = s.generation.waitForSegmentReady.bind(s.generation);
+    s.generation.waitForSegmentReady = async () => null;
+    try {
+      const played = await s.playback.playChapter('p1', s.chapters[0].id);
+      expect(played.ok).toBe(false);
+      expect(s.playback.getState().status).toBe('idle');
+      expect(s.playback.getState().error).toContain('等待音频');
+    } finally {
+      s.generation.waitForSegmentReady = original;
+    }
   });
 
   it('本章没有已完成音频时给出明确错误', async () => {
@@ -264,9 +348,11 @@ describe('v0.11.0 睡眠模式', () => {
     const s = await setupWithGeneratedChapter();
     await s.playback.setSleepTimer('minutes', 15);
     expect(s.playback.getState().sleepMode).toBe('minutes');
+    expect(s.playback.getState().sleepMinutes).toBe(15);
     s.playback.cancelSleepTimer();
     expect(s.playback.getState().sleepMode).toBeNull();
     expect(s.playback.getState().sleepDeadline).toBeNull();
+    expect(s.playback.getState().sleepMinutes).toBeNull();
   });
 });
 

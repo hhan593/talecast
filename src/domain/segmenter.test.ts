@@ -23,6 +23,13 @@ describe('segmentForTts', () => {
     expect(segments[segments.length - 1].text).toBe('。');
   });
 
+  it('超长单句优先在逗号处切，不在词中硬截', () => {
+    const text = '甲'.repeat(6) + '，' + '乙'.repeat(20);
+    const segments = segmentForTts(text, 10);
+    expect(segments[0].text).toBe('甲'.repeat(6) + '，');
+    expect(segments.map((s) => s.text).join('')).toBe(text);
+  });
+
   it('空文本返回空数组', () => {
     expect(segmentForTts('')).toEqual([]);
   });

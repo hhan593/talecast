@@ -239,6 +239,14 @@ export const MIGRATIONS: Migration[] = [
       )`,
     ],
   },
+  {
+    version: 9,
+    description: 'A13：段计划固化书级字符偏移，播放端不再文本反查',
+    statements: [
+      'ALTER TABLE generation_segments ADD COLUMN start_offset INTEGER',
+      'ALTER TABLE generation_segments ADD COLUMN end_offset INTEGER',
+    ],
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

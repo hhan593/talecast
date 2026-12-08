@@ -203,7 +203,7 @@ export class FakeGenerationStore implements GenerationStore {
 
   async updateSegment(
     id: string,
-    patch: Partial<Pick<GenerationSegmentRecord, 'status' | 'filePath' | 'error'>>,
+    patch: Partial<Pick<GenerationSegmentRecord, 'status' | 'filePath' | 'error' | 'startOffset' | 'endOffset'>>,
   ): Promise<void> {
     for (const list of this.segments.values()) {
       const segment = list.find((s) => s.id === id);

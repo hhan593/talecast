@@ -17,6 +17,26 @@ function splitSentences(text: string): string[] {
   return text.match(/[^。！？；…\n]*[。！？；…\n]+|[^。！？；…\n]+$/g) ?? [];
 }
 
+/** 超长单句切分：优先最近的逗号/顿号/分号/冒号，其次括号引号收尾，最后才字符级硬切 */
+function cutLongSentence(sentence: string, maxLength: number): string[] {
+  const parts: string[] = [];
+  let rest = sentence;
+  while (rest.length > maxLength) {
+    const window = rest.slice(0, maxLength);
+    let cut = -1;
+    for (const pattern of [/[，、；：]/g, /[）、”』】」]/g]) {
+      let match: RegExpExecArray | null;
+      while ((match = pattern.exec(window)) !== null) cut = match.index + 1;
+    }
+    // 切点太靠前会让段长失衡，退化为字符级硬切（中文无空格时至少不反复切出 1 字段）
+    if (cut < Math.floor(maxLength / 2)) cut = maxLength;
+    parts.push(rest.slice(0, cut));
+    rest = rest.slice(cut);
+  }
+  if (rest) parts.push(rest);
+  return parts;
+}
+
 /**
  * 只求首段：与 segmentForTts(text, maxLength)[0] 逐字等价，
  * 但在产出首段后立即返回（试听场景避免整章切分与全量哈希）。
@@ -28,7 +48,7 @@ export function firstSegmentForTts(text: string, maxLength: number = DEFAULT_MAX
   for (const sentence of splitSentences(text)) {
     if (sentence.length > maxLength) {
       if (current) return { ordinal: 0, text: current };
-      return { ordinal: 0, text: sentence.slice(0, maxLength) };
+      return { ordinal: 0, text: cutLongSentence(sentence, maxLength)[0] };
     }
     if (current.length + sentence.length > maxLength) {
       return { ordinal: 0, text: current };
@@ -51,9 +71,7 @@ export function segmentForTts(text: string, maxLength: number = DEFAULT_MAX_LENG
         segments.push(current);
         current = '';
       }
-      for (let i = 0; i < sentence.length; i += maxLength) {
-        segments.push(sentence.slice(i, i + maxLength));
-      }
+      segments.push(...cutLongSentence(sentence, maxLength));
       continue;
     }
     if (current.length + sentence.length > maxLength) {

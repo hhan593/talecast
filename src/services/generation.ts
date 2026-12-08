@@ -55,6 +55,9 @@ interface PlannedSegment {
   textHash: string;
   voiceId: string;
   providerParamsJson: string;
+  /** 书级字符偏移：计划阶段固化，播放端不再靠 indexOf 反查（A13） */
+  startOffset: number;
+  endOffset: number;
 }
 
 export interface StartGenerationCommand extends Command {
@@ -154,19 +157,35 @@ export function createGenerationService(deps: GenerationDeps) {
     projectId: string,
     chapterId: string,
     chapterText: string,
+    chapterStartOffset: number,
     binding: BindingRecord,
   ): Promise<{ plan: PlannedSegment[]; voicePlanJson?: string }> {
     const voiceId = binding.voiceId;
     const providerParamsJson = binding.providerParamsJson || '{}';
+    const withOffsets = (plan: Omit<PlannedSegment, 'startOffset' | 'endOffset'>[]): PlannedSegment[] => {
+      let cursor = 0;
+      return plan.map((segment) => {
+        const found = chapterText.indexOf(segment.text, cursor);
+        const start = found === -1 ? cursor : found;
+        cursor = found === -1 ? cursor : found + segment.text.length;
+        return {
+          ...segment,
+          startOffset: chapterStartOffset + start,
+          endOffset: chapterStartOffset + start + segment.text.length,
+        };
+      });
+    };
     const dialogueEnabled =
       (await deps.settingsRepository?.get(`dialogue-voices:${projectId}`)) !== 'off';
     if (!dialogueEnabled) {
       return {
-        plan: buildSegmentPlan(
-          chapterText,
-          { voiceId, provider: PROVIDER, providerParamsJson },
-          segmentForTts,
-        ).map((segment) => ({ ...segment, voiceId, providerParamsJson })),
+        plan: withOffsets(
+          buildSegmentPlan(
+            chapterText,
+            { voiceId, provider: PROVIDER, providerParamsJson },
+            segmentForTts,
+          ).map((segment) => ({ ...segment, voiceId, providerParamsJson })),
+        ),
       };
     }
     const characters = await deps.characterRepository.list(projectId);
@@ -199,7 +218,7 @@ export function createGenerationService(deps: GenerationDeps) {
       });
     }
     const voicePlan = buildVoiceSegmentPlan(spans, segmentForTts);
-    const plan = voicePlan.map((segment) => {
+    const plan = withOffsets(voicePlan.map((segment) => {
       const voice = voiceByKey.get(segment.voiceKey) ?? voiceByKey.get(NARRATOR_VOICE_KEY)!;
       return {
         ordinal: segment.ordinal,
@@ -213,7 +232,7 @@ export function createGenerationService(deps: GenerationDeps) {
         voiceId: voice.voiceId,
         providerParamsJson: voice.providerParamsJson,
       };
-    });
+    }));
     // 指纹只含实际用到的音色：任一相关绑定 revision 变化 → input_hash 变化
     const usedKeys = new Set(voicePlan.map((segment) => segment.voiceKey));
     const voicePlanJson = buildVoicePlanFingerprint(
@@ -333,7 +352,7 @@ export function createGenerationService(deps: GenerationDeps) {
     const binding = await resolveNarratorBinding(projectId);
     const voiceId = binding.voiceId;
     const providerParamsJson = binding.providerParamsJson || '{}';
-    const { plan, voicePlanJson } = await planChapterSegments(projectId, chapterId, chapterText, binding);
+    const { plan, voicePlanJson } = await planChapterSegments(projectId, chapterId, chapterText, loaded.chapter.startOffset, binding);
     const inputHash = computeJobInputHash({
       chapterTextSha256: sha256Text(chapterText),
       bindingRevision: binding.revision,
@@ -387,7 +406,7 @@ export function createGenerationService(deps: GenerationDeps) {
           return ok({ jobId: raced.id, totalSegments: raced.totalSegments, reusedSegments: raced.progress });
         }
         const now = Date.now();
-        const jobId = command.commandId; // 命令 id 即任务 id：重复提交天然幂等 // 命令 id 即任务 id：重复提交天然幂等
+        const jobId = command.commandId; // 命令 id 即任务 id：重复提交天然幂等
         const existences = await Promise.all(plan.map((s) => deps.audioFileStore.exists(s.textHash)));
         let reusedSegments = 0;
         const segments: GenerationSegmentRecord[] = plan.map((segment, i) => {
@@ -405,6 +424,8 @@ export function createGenerationService(deps: GenerationDeps) {
             updatedAt: now,
             voiceId: segment.voiceId,
             providerParamsJson: segment.providerParamsJson,
+            startOffset: segment.startOffset,
+            endOffset: segment.endOffset,
           };
         });
         const job: GenerationJobRecord = {
@@ -434,17 +455,26 @@ export function createGenerationService(deps: GenerationDeps) {
       return prepared ? prepared.inputHash : null;
     },
 
-    /** 取消项目下待跑与进行中的生成/预生成任务（音色切换时立即让位给新音色） */
-    async cancelProjectActiveJobs(projectId: string): Promise<void> {
+    /**
+     * 音色切换：只取消「当前播放章 + 预生成队列内同书任务」，不误杀全书其他章节。
+     * 被取消任务标 failed 但 UI 的重试入口会被 inputHash 校验挡住（见 retryGeneration）。
+     */
+    async cancelProjectActiveJobs(projectId: string, chapterId?: string): Promise<void> {
+      const affected = new Set<string>();
       for (let i = pregenQueue.length - 1; i >= 0; i--) {
-        if (pregenQueue[i].projectId === projectId) pregenQueue.splice(i, 1);
+        if (pregenQueue[i].projectId === projectId) {
+          affected.add(pregenQueue[i].chapterId);
+          pregenQueue.splice(i, 1);
+        }
       }
-      const chapters = await deps.libraryRepository.listChapters(projectId);
-      for (const chapter of chapters) {
-        const active = await deps.generationStore.getActiveJobByChapter(projectId, chapter.id);
+      if (chapterId) affected.add(chapterId);
+      for (const targetChapterId of affected) {
+        const active = await deps.generationStore.getActiveJobByChapter(projectId, targetChapterId);
         if (active) {
           cancelledJobs.add(active.id);
-          await deps.generationStore.updateJob(active.id, { status: 'failed', error: '音色已切换，任务已取消' });
+          const cancellation = errError('voiceSwitchedCancelled');
+          const message = cancellation.ok ? '' : cancellation.error.message;
+          await deps.generationStore.updateJob(active.id, { status: 'failed', error: message });
         }
       }
     },
@@ -544,6 +574,12 @@ export function createGenerationService(deps: GenerationDeps) {
       if (job.status === 'running' || job.status === 'pending') {
         return errError('jobRunning');
       }
+      // 过期任务（换音色/改参数后被取消）不得复活：用旧段上的 voiceId 合成只会产出播放选不中的孤儿音频
+      const prepared = await prepareChapterPlan(command.projectId, job.chapterId);
+      const currentHash = prepared ? prepared.inputHash : null;
+      if (currentHash === null || currentHash !== job.inputHash) {
+        return errError('staleGeneration');
+      }
       cancelledJobs.delete(job.id);
       await deps.generationStore.updateJob(job.id, { status: 'pending', error: null });
       void runJobSegments(job.id);
@@ -569,7 +605,7 @@ export function createGenerationService(deps: GenerationDeps) {
       const chapterText = loaded.chapterText;
       if (chapterText.length === 0) return errError('chapterEmpty');
       // 试听与生成共用同一计划（v0.9.0）：段哈希一致 → 试听文件生成时零请求转正
-      const { plan } = await planChapterSegments(command.projectId, command.chapterId, chapterText, binding);
+      const { plan } = await planChapterSegments(command.projectId, command.chapterId, chapterText, loaded.chapter.startOffset, binding);
       if (plan.length === 0) return errError('chapterEmpty');
       const first = plan.find((segment) => segment.text.length >= PREVIEW_MIN_CHARS) ?? plan[0];
       const existingPath = deps.audioFileStore.pathFor(first.textHash);
@@ -577,12 +613,29 @@ export function createGenerationService(deps: GenerationDeps) {
         return ok({ filePath: existingPath, textHash: first.textHash, cached: true });
       }
       try {
-        const audio = await deps.ttsGateway.synthesize({
+        const synthesizeInput = {
           text: first.text,
           voiceId: first.voiceId,
           prosody: prosodyOrNull(first.providerParamsJson ?? '{}'),
-        });
+        };
+        let audio: Uint8Array;
+        let words: import('@/domain/ports').WordTimelineItem[] = [];
+        if (deps.ttsGateway.synthesizeWithTimeline) {
+          const result = await deps.ttsGateway.synthesizeWithTimeline(synthesizeInput);
+          audio = result.audio;
+          words = result.words;
+        } else {
+          audio = await deps.ttsGateway.synthesize(synthesizeInput);
+        }
         const filePath = await deps.audioFileStore.write(first.textHash, audio);
+        // 试听转正后必须带时间线，否则恰好第一段卡拉OK高亮永久失效（A9）
+        if (words.length > 0 && deps.audioFileStore.writeText) {
+          try {
+            await deps.audioFileStore.writeText(filePath, JSON.stringify({ segmentText: first.text, words }));
+          } catch {
+            // 时间线失败不影响音频
+          }
+        }
         await deps.requestLogRepository.log('tts', true, first.textHash.slice(0, 16));
         return ok({ filePath, textHash: first.textHash, cached: false });
       } catch (error) {

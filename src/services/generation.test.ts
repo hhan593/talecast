@@ -164,6 +164,44 @@ describe('P2 生成任务：段级幂等与重试', () => {
     expect(after?.segments.every((seg) => seg.filePath !== null)).toBe(true);
   });
 
+  it('换音色取消范围收敛到当前章，不误杀全书任务（A7）', async () => {
+    const s = await setupWithImport();
+    const base = {
+      projectId: 'p1',
+      provider: 'edge',
+      voiceId: 'zh-CN-XiaoxiaoNeural',
+      bindingRevision: 1,
+      totalSegments: 1,
+      progress: 0,
+      error: null,
+      createdAt: 1,
+      updatedAt: 1,
+    } as const;
+    await s.generationStore.createJob({ ...base, id: 'j1', chapterId: 'ch1', status: 'running', inputHash: 'h1' }, []);
+    await s.generationStore.createJob({ ...base, id: 'j2', chapterId: 'ch2', status: 'running', inputHash: 'h2' }, []);
+
+    await s.generation.cancelProjectActiveJobs('p1', 'ch1');
+
+    expect((await s.generationStore.getJob('j1'))?.status).toBe('failed');
+    expect((await s.generationStore.getJob('j2'))?.status).toBe('running');
+  });
+
+  it('换音色后旧任务不可重试复活（A7）', async () => {
+    const s = await setupWithImport();
+    await s.bindingsService.bindVoice({ commandId: 'c-bind-1', projectId: 'p1', targetType: 'narrator', targetId: null, voiceId: 'zh-CN-XiaoxiaoNeural' });
+    const chapters = await s.library.listChapters('p1');
+    const started = await s.generation.startGeneration({ commandId: 'c-gen', projectId: 'p1', chapterId: chapters[0].id });
+    expect(started.ok).toBe(true);
+    if (!started.ok) return;
+    await waitForJobStatus(s.generation.getProgress, started.value.jobId, ['done']);
+
+    await s.bindingsService.bindVoice({ commandId: 'c-bind-2', projectId: 'p1', targetType: 'narrator', targetId: null, voiceId: 'zh-CN-YunxiNeural' });
+    const retried = await s.generation.retryGeneration({ projectId: 'p1', jobId: started.value.jobId });
+    expect(retried.ok).toBe(false);
+    if (retried.ok) return;
+    expect(retried.error.message).toContain('音色');
+  });
+
   it('同 input_hash 的已完成任务直接复用，不重新请求', async () => {
     const s = await setupWithImport();
     await s.bindingsService.bindVoice({ commandId: 'c-bind', projectId: 'p1', targetType: 'narrator', targetId: null, voiceId: 'zh-CN-XiaoxiaoNeural' });
@@ -191,6 +229,8 @@ describe('P2 生成任务：段级幂等与重试', () => {
     expect(preview.ok).toBe(true);
     if (!preview.ok) return;
     expect(preview.value.cached).toBe(false);
+    // 试听也写词级时间线，转正后卡拉OK 不会在首段失效（A9）
+    expect(await s.audio.readText(preview.value.filePath)).toContain('"words"');
     const callsAfterPreview = s.tts.synthCalls.length;
 
     const started = await s.generation.startGeneration({ commandId: 'c-gen-1', projectId: 'p1', chapterId: chapters[0].id });

@@ -32,6 +32,8 @@ interface SegmentRow {
   updated_at: number;
   voice_id: string | null;
   provider_params_json: string | null;
+  start_offset: number | null;
+  end_offset: number | null;
 }
 
 function toJob(row: JobRow): GenerationJobRecord {
@@ -65,6 +67,8 @@ function toSegment(row: SegmentRow): GenerationSegmentRecord {
     updatedAt: row.updated_at,
     voiceId: row.voice_id,
     providerParamsJson: row.provider_params_json,
+    startOffset: row.start_offset,
+    endOffset: row.end_offset,
   };
 }
 
@@ -92,8 +96,8 @@ export class SqliteGenerationStore implements GenerationStore {
       );
       for (const segment of segments) {
         this.db.runSync(
-          `INSERT INTO generation_segments (id, job_id, ordinal, text, text_hash, status, file_path, error, updated_at, voice_id, provider_params_json)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO generation_segments (id, job_id, ordinal, text, text_hash, status, file_path, error, updated_at, voice_id, provider_params_json, start_offset, end_offset)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           segment.id,
           segment.jobId,
           segment.ordinal,
@@ -105,6 +109,8 @@ export class SqliteGenerationStore implements GenerationStore {
           segment.updatedAt,
           segment.voiceId,
           segment.providerParamsJson,
+          segment.startOffset,
+          segment.endOffset,
         );
       }
     });
@@ -177,7 +183,7 @@ export class SqliteGenerationStore implements GenerationStore {
 
   async updateSegment(
     id: string,
-    patch: Partial<Pick<GenerationSegmentRecord, 'status' | 'filePath' | 'error'>>,
+    patch: Partial<Pick<GenerationSegmentRecord, 'status' | 'filePath' | 'error' | 'startOffset' | 'endOffset'>>,
   ): Promise<void> {
     // 单语句部分更新（issue #21）
     const sets: string[] = [];
@@ -193,6 +199,14 @@ export class SqliteGenerationStore implements GenerationStore {
     if (patch.error !== undefined) {
       sets.push('error = ?');
       values.push(patch.error);
+    }
+    if (patch.startOffset !== undefined) {
+      sets.push('start_offset = ?');
+      values.push(patch.startOffset);
+    }
+    if (patch.endOffset !== undefined) {
+      sets.push('end_offset = ?');
+      values.push(patch.endOffset);
     }
     sets.push('updated_at = ?');
     values.push(Date.now(), id);

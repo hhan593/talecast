@@ -120,6 +120,16 @@ export const ERRORS = {
   },
   jobMissing: { code: 'not_found', zh: '任务不存在', en: 'Job not found' },
   jobRunning: { code: 'busy', zh: '任务仍在进行中，稍候刷新进度', en: 'Job is still running — refresh later' },
+  staleGeneration: {
+    code: 'invalid',
+    zh: '音色或生成参数已变更，请重新生成',
+    en: 'Voice or generation settings changed — regenerate this chapter',
+  },
+  voiceSwitchedCancelled: {
+    code: 'invalid',
+    zh: '音色已切换，任务已取消',
+    en: 'Voice changed — the old generation job was cancelled',
+  },
   jobFinished: { code: 'busy', zh: '任务已结束，无需取消', en: 'Job already finished — nothing to cancel' },
   chapterEmpty: { code: 'invalid', zh: '本章内容为空', en: 'Chapter content is empty' },
   previewFailed: {
@@ -143,6 +153,16 @@ export const ERRORS = {
   noQueue: { code: 'invalid', zh: '当前没有播放队列', en: 'No playback queue' },
   sleepRange: { code: 'invalid', zh: '定时时长需为 1-240 分钟', en: 'Sleep timer must be 1-240 minutes' },
   rateRange: { code: 'invalid', zh: '倍速超出支持范围', en: 'Rate is out of the supported range' },
+  audioWaitFailed: {
+    code: 'network',
+    zh: '等待音频生成超时或生成失败，请重试',
+    en: 'Timed out waiting for audio generation — please retry',
+  },
+  playbackFailed: {
+    code: 'network',
+    zh: (p: Record<string, string>) => `播放失败：${p.reason}`,
+    en: (p: Record<string, string>) => `Playback failed: ${p.reason}`,
+  },
   rateSetFailed: {
     code: 'network',
     zh: (p: Record<string, string>) => `倍速设置失败：${p.reason}`,

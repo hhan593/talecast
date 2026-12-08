@@ -28,12 +28,16 @@ const REMOTE_CAPABILITIES: Capability[] = [
   Capability.Play,
   Capability.Pause,
   Capability.SeekTo,
+  Capability.SkipToNext,
+  Capability.SkipToPrevious,
 ];
 
 export class TrackPlayerAudioService implements AudioPlayer {
   private ready: Promise<void> | null = null;
-  private progressCb: ((positionMs: number) => void) | null = null;
-  private endCb: (() => void) | null = null;
+  private progressListeners = new Set<(positionMs: number) => void>();
+  private endListeners = new Set<() => void>();
+  private nextListeners = new Set<() => void>();
+  private prevListeners = new Set<() => void>();
   private endFired = false;
   private bound: { remove(): void }[] = [];
 
@@ -51,14 +55,22 @@ export class TrackPlayerAudioService implements AudioPlayer {
       });
       this.bound.push(
         TrackPlayer.addEventListener(Event.PlaybackProgressUpdated, (event) => {
-          this.progressCb?.(event.position * 1000);
+          for (const listener of this.progressListeners) listener(event.position * 1000);
         }),
         TrackPlayer.addEventListener(Event.PlaybackQueueEnded, (event) => {
-          // 自然播完（非手动 stop）才触发段尾推进
-          if (!this.endFired && event.position > 0) {
-            this.endFired = true;
-            this.endCb?.();
-          }
+          // 极短音频 position 可能恒为 0：队列结束事件 + Ended 状态双条件才算自然播完
+          void TrackPlayer.getState().then((state) => {
+            if (!this.endFired && (event.position > 0 || state === State.Ended)) {
+              this.endFired = true;
+              for (const listener of this.endListeners) listener();
+            }
+          });
+        }),
+        TrackPlayer.addEventListener(Event.RemoteNext, () => {
+          for (const listener of this.nextListeners) listener();
+        }),
+        TrackPlayer.addEventListener(Event.RemotePrevious, () => {
+          for (const listener of this.prevListeners) listener();
         }),
       );
     });
@@ -121,17 +133,41 @@ export class TrackPlayerAudioService implements AudioPlayer {
     await TrackPlayer.setVolume(Math.min(Math.max(volume, 0), 1));
   }
 
+  async getPosition(): Promise<number> {
+    await this.ensureSetup();
+    return (await TrackPlayer.getPosition()) * 1000;
+  }
+
+  async getDuration(): Promise<number> {
+    await this.ensureSetup();
+    return (await TrackPlayer.getDuration()) * 1000;
+  }
+
   onProgress(callback: (positionMs: number) => void): () => void {
-    this.progressCb = callback;
+    this.progressListeners.add(callback);
     return () => {
-      if (this.progressCb === callback) this.progressCb = null;
+      this.progressListeners.delete(callback);
     };
   }
 
   onPlaybackEnd(callback: () => void): () => void {
-    this.endCb = callback;
+    this.endListeners.add(callback);
     return () => {
-      if (this.endCb === callback) this.endCb = null;
+      this.endListeners.delete(callback);
+    };
+  }
+
+  onPrevRequested(callback: () => void): () => void {
+    this.prevListeners.add(callback);
+    return () => {
+      this.prevListeners.delete(callback);
+    };
+  }
+
+  onNextRequested(callback: () => void): () => void {
+    this.nextListeners.add(callback);
+    return () => {
+      this.nextListeners.delete(callback);
     };
   }
 

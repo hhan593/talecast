@@ -127,4 +127,7 @@ export interface GenerationSegmentRecord {
   voiceId: string | null;
   /** 段级合成参数；null = 旧单声任务 */
   providerParamsJson: string | null;
+  /** 书级字符偏移（v9 起持久化；旧段为 null，播放端回退文本反查） */
+  startOffset: number | null;
+  endOffset: number | null;
 }

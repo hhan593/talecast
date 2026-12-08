@@ -15,8 +15,8 @@ export function usePlayback(projectId: string) {
   }, [services]);
 
   const playChapter = useCallback(
-    async (chapterId: string, startSegmentIndex = 0) => {
-      const result = await services.playback.playChapter(projectId, chapterId, startSegmentIndex);
+    async (chapterId: string, startSegmentIndex = 0, startOffsetMs = 0) => {
+      const result = await services.playback.playChapter(projectId, chapterId, startSegmentIndex, startOffsetMs);
       if (!result.ok) setError(result.error.message);
       else setError(null);
       return result;
@@ -52,6 +52,7 @@ export function usePlayback(projectId: string) {
     [services],
   );
   const cancelSleepTimer = useCallback(() => services.playback.cancelSleepTimer(), [services]);
+  const clearError = useCallback(() => services.playback.clearError(), [services]);
 
-  return { state, error, playChapter, pause, resume, seekToSegment, stop, setRate, setSleepTimer, cancelSleepTimer };
+  return { state, error, playChapter, pause, resume, seekToSegment, stop, setRate, setSleepTimer, cancelSleepTimer, clearError };
 }

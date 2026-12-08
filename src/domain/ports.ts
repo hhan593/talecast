@@ -199,7 +199,7 @@ export interface GenerationStore {
   listJobsByChapter(projectId: Project['id'], chapterId: string): Promise<GenerationJobRecord[]>;
   updateJob(id: string, patch: Partial<Pick<GenerationJobRecord, 'status' | 'progress' | 'error'>>): Promise<void>;
   listSegments(jobId: string): Promise<GenerationSegmentRecord[]>;
-  updateSegment(id: string, patch: Partial<Pick<GenerationSegmentRecord, 'status' | 'filePath' | 'error'>>): Promise<void>;
+  updateSegment(id: string, patch: Partial<Pick<GenerationSegmentRecord, 'status' | 'filePath' | 'error' | 'startOffset' | 'endOffset'>>): Promise<void>;
   /** 应用启动恢复：运行中任务标记为失败（可重试，已完成段保留） */
   markInterruptedJobsFailed(): Promise<number>;
 }
@@ -258,8 +258,15 @@ export interface AudioPlayer {
   setRate(rate: number): Promise<void>;
   /** 音量（0–1）：睡眠定时器渐弱用（v0.8.0） */
   setVolume(volume: number): Promise<void>;
+  /** 当前段内位置（毫秒）；进度条/剩余时长查询用 */
+  getPosition(): Promise<number>;
+  /** 当前段时长（毫秒）；未知时返回 0 */
+  getDuration(): Promise<number>;
   onProgress(callback: (positionMs: number) => void): () => void;
   onPlaybackEnd(callback: () => void): () => void;
+  /** 锁屏上一/下一段按键（可选能力，由业务层映射到段队列） */
+  onPrevRequested?(callback: () => void): () => void;
+  onNextRequested?(callback: () => void): () => void;
   release(): void;
 }
 
