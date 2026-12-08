@@ -1,6 +1,6 @@
 {
   "name": "talecast",
-  "version": "0.21.10",
+  "version": "0.22.1",
   "main": "expo-router/entry",
   "dependencies": {
     "@exodus/bytes": "1.16.0",
