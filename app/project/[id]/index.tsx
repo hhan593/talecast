@@ -2,7 +2,7 @@ import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, useColorScheme ,
+import { useColorScheme ,
   ActivityIndicator,
   Alert,
   FlatList,
@@ -12,29 +12,27 @@ import { Platform, useColorScheme ,
   TextInput,
   View,
 } from 'react-native';
-import { VolumeManager } from 'react-native-volume-manager';
 
 import { ActionSheet, type ActionSheetItem } from '@/components/action-sheet';
 import { AssistantView } from '@/components/workbench/assistant-view';
 import { EditDialog } from '@/components/edit-dialog';
 import { SideDrawer } from '@/components/side-drawer';
 import { SmoothProgressBar } from '@/components/workbench/progress-bar';
-import { MARGINS, ReaderView, type HighlightRange, type ReaderBookmark } from '@/components/workbench/reader-view';
+import { ReaderView, type HighlightRange, type ReaderBookmark } from '@/components/workbench/reader-view';
 import { Toast } from '@/components/toast';
+import type { OffsetMap } from '@/domain/replacement';
 import { useAnnotations } from '@/hooks/use-annotations';
 import { useAssistant } from '@/hooks/use-assistant';
 import { useBookSearch } from '@/hooks/use-book-search';
 import { useBookmarks } from '@/hooks/use-bookmarks';
 import { useGeneration } from '@/hooks/use-generation';
 import { useLibrary } from '@/hooks/use-library';
-import { useAutoScroll } from '@/hooks/use-auto-scroll';
-import { usePageSound } from '@/hooks/use-page-sound';
-import { usePlayback } from '@/hooks/use-playback';
+import { useListeningSession } from '@/hooks/use-listening-session';
+import { useReaderPreferences } from '@/hooks/use-reader-preferences';
 import { useCharacters } from '@/hooks/use-characters';
 import { useProject } from '@/hooks/use-project';
 import { useServices } from '@/container';
 import { useI18n } from '@/hooks/use-i18n';
-import type { PageTurnStyle } from '@/domain/reader';
 import { splitPreviewSlice } from '@/domain/split';
 import { type Paragraph } from '@/domain/source';
 import type { Chapter } from '@/domain/types';
@@ -51,43 +49,79 @@ export default function ProjectWorkbenchScreen() {
   const bookVoices = useCharacters(projectId);
   const router = useRouter();
 
-  const playback = usePlayback(projectId);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const startGenerationAlertRef = useRef<(chapterId: string) => void>(() => undefined);
+  const {
+    playback,
+    resumeListening,
+    setResumeListening,
+    playWithAlert,
+    resumeListeningChapter,
+    sleepLabel,
+    cycleSleep,
+  } = useListeningSession(projectId, {
+    onPlaybackMissing: (chapterId) => startGenerationAlertRef.current(chapterId),
+    onResumeOpenChapter: (chapterId) => void openChapterRef.current(chapterId, 0),
+    onToast: setToastMsg,
+  });
   const assistant = useAssistant(projectId);
   const bookmarks = useBookmarks(projectId);
   const annotations = useAnnotations(projectId);
   const [longPressRange, setLongPressRange] = useState<{ start: number; end: number } | null>(null);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  // 服务内部错误（等待超时/自动连播失败）以非阻塞 toast 透出（A4/A5）
+  useEffect(() => {
+    const message = playback.state.error;
+    if (!message) return;
+    setToastMsg(message);
+    playback.clearError();
+  }, [playback.state.error, playback.clearError]);
   const [chapterMenu, setChapterMenu] = useState<Chapter | null>(null);
   const [chapterEditMenu, setChapterEditMenu] = useState<Chapter | null>(null);
   // 已生成章节表（issue #130）：任务 done 时落一次设置键，目录行据此显示状态点
   const [audioDone, setAudioDone] = useState<Record<string, true>>({});
   const bookSearch = useBookSearch(projectId);
   const [view, setView] = useState<'chapters' | 'reader' | 'assistant'>('chapters');
-  const [readerMode, setReaderMode] = useState<'scroll' | 'paged'>('scroll');
-  const [readerFontSize, setReaderFontSize] = useState<'small' | 'standard' | 'large' | 'xlarge'>('standard');
-  const [readerLineSpacing, setReaderLineSpacing] = useState<'compact' | 'standard' | 'relaxed'>('standard');
-  const [readerParagraphSpacing, setReaderParagraphSpacing] = useState<'compact' | 'standard' | 'relaxed'>('standard');
-  const [readerIndent, setReaderIndent] = useState(true);
-  const [readerJustify, setReaderJustify] = useState(true);
-  const [readerMargin, setReaderMargin] = useState<'narrow' | 'standard' | 'wide'>('standard');
-  const [readerTheme, setReaderTheme] = useState<'paper' | 'green' | 'white' | 'night'>('paper');
-  const [pageTurnStyle, setPageTurnStyle] = useState<PageTurnStyle>('slide');
-  const [readerBrightness, setReaderBrightness] = useState(1);
-  const [readerEyeCare, setReaderEyeCare] = useState(false);
+  const {
+    readerMode,
+    readerFontSize,
+    readerLineSpacing,
+    readerParagraphSpacing,
+    readerIndent,
+    readerJustify,
+    readerMargin,
+    readerTheme,
+    pageTurnStyle,
+    readerBrightness,
+    readerEyeCare,
+    readerFontFamily,
+    immersive,
+    pageSound,
+    wordKaraoke,
+    dialogueVoices,
+    autoScrollSpeed,
+    autoScrollPaused,
+    volumeEvent,
+    autoScroll,
+    playPageSound,
+    cycleAutoScroll,
+    toggleAutoScrollPause,
+    selectFontSize,
+    toggleReaderMode,
+    selectLineSpacing,
+    selectParagraphSpacing,
+    toggleIndent,
+    toggleJustify,
+    selectMargin,
+    selectTheme,
+    changeBrightness,
+    toggleEyeCare,
+    selectPageTurnStyle,
+    selectFontFamily,
+    toggleDialogueVoices,
+  } = useReaderPreferences(projectId, view, services);
   const [highlightRange, setHighlightRange] = useState<HighlightRange | null>(null);
   const [catalogView, setCatalogView] = useState<'chapters' | 'bookmarks' | 'notes' | 'search'>('chapters');
   const [searchInput, setSearchInput] = useState('');
-  const [dialogueVoices, setDialogueVoices] = useState(true);
-  const [autoScrollSpeed, setAutoScrollSpeed] = useState<'off' | 'slow' | 'standard' | 'fast'>('off');
-  const [autoScrollPaused, setAutoScrollPaused] = useState(false);
-  const [readerFontFamily, setReaderFontFamily] = useState<'serif' | 'sans' | 'system'>('serif');
-  const [immersive, setImmersive] = useState(true);
-  const [volumeKeyTurn, setVolumeKeyTurn] = useState(false);
-  const [pageSound, setPageSound] = useState(false);
-  const [volumeEvent, setVolumeEvent] = useState<{ seq: number; direction: 'up' | 'down' } | null>(null);
-  const [wordKaraoke, setWordKaraoke] = useState(false);
-  // 横屏门控（issue #88）：默认锁定竖屏，用户在设置里开启后阅读屏才跟随旋转
-  const [allowRotation, setAllowRotation] = useState(false);
   const [assistantInput, setAssistantInput] = useState('');
   // 右侧抽屉（issue #65）：角色中心/助手/听书/制作入口统一收纳，顶栏只留「···」
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -98,6 +132,7 @@ export default function ProjectWorkbenchScreen() {
     chapter: Chapter;
     chapterText: string;
     paragraphs: Paragraph[];
+    offsetMap: OffsetMap;
   } | null>(null);
   const [pendingOffset, setPendingOffset] = useState(0);
   const [lastPageOffset, setLastPageOffset] = useState(-1);
@@ -111,66 +146,6 @@ export default function ProjectWorkbenchScreen() {
     | null
   >(null);
   const lastSaveRef = useRef(0);
-  const orientation = services.screenOrientation;
-
-  // 亮度偏好（v0.19.0）：滑杆拖动时逐帧改状态，停手 500ms 再落库，避免每帧写 settings
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      void services.settings.setSetting('reader-brightness', readerBrightness.toFixed(2));
-    }, 500);
-    return () => clearTimeout(timer);
-  }, [readerBrightness, services]);
-
-  // 阅读屏横屏（issue #88 门控）：设置开启才跟随旋转，默认锁竖屏；离开恢复竖屏
-  useEffect(() => {
-    if (view !== 'reader') return;
-    if (allowRotation) void orientation.allowAll();
-    else void orientation.lockPortrait();
-    return () => {
-      void orientation.lockPortrait();
-    };
-  }, [view, allowRotation, orientation]);
-
-  // 自动滚屏（v0.10.0；issue #78 重构）：速度档真实生效，步进由 reader-view
-  // 从实际位置推进（手动滚动/跨章后天然对齐）；关闭/暂停时步长传 0
-  const playPageSound = usePageSound(pageSound);
-  const autoScroll = useAutoScroll({
-    speed: autoScrollSpeed === 'off' ? 'standard' : autoScrollSpeed,
-    fontSize: readerFontSize,
-    lineSpacing: readerLineSpacing,
-    marginPx: MARGINS[readerMargin],
-  });
-
-  // 音量键翻页（v0.11.0）：Android；监听音量变化→还原音量→下发翻页事件
-  const volumeRef = useRef<number | null>(null);
-  useEffect(() => {
-    if (Platform.OS !== 'android' || !volumeKeyTurn || view !== 'reader') {
-      volumeRef.current = null;
-      return;
-    }
-    let cancelled = false;
-    void VolumeManager.getVolume().then((v) => {
-      if (!cancelled) volumeRef.current = v.volume;
-    });
-    const listener = VolumeManager.addVolumeListener((result) => {
-      const last = volumeRef.current;
-      const volume = result.volume;
-      if (last === null || Math.abs(volume - last) < 0.02) {
-        volumeRef.current = volume;
-        return;
-      }
-      volumeRef.current = volume;
-      void VolumeManager.setVolume(last, { showUI: false }); // 还原系统音量
-      setVolumeEvent((prev) => ({
-        seq: (prev?.seq ?? 0) + 1,
-        direction: volume > last ? 'up' : 'down',
-      }));
-    });
-    return () => {
-      cancelled = true;
-      listener.remove();
-    };
-  }, [volumeKeyTurn, view]);
 
   // 阅读会话统计（v0.10.0）：进入阅读计时，离开/切视图结算时长与字数
   const readerSessionRef = useRef<{ at: number; startOffset: number } | null>(null);
@@ -195,41 +170,17 @@ export default function ProjectWorkbenchScreen() {
   useEffect(() => {
     if (restored || !library.chapters || library.chapters.length === 0) return;
     setRestored(true);
-    void services.reading.restoreReaderPrefs(projectId).then((prefs) => {
-      setReaderMode(prefs.mode);
-      setReaderFontSize(prefs.fontSize);
-    });
-    void services.settings.getSetting('reader-line-spacing').then((v) => {
-      if (v === 'compact' || v === 'standard' || v === 'relaxed') setReaderLineSpacing(v);
-    });
-    void services.settings.getSetting('reader-margin').then((v) => {
-      if (v === 'narrow' || v === 'standard' || v === 'wide') setReaderMargin(v);
-    });
-    void services.settings.getSetting('reader-paragraph-spacing').then((v) => {
-      if (v === 'compact' || v === 'standard' || v === 'relaxed') setReaderParagraphSpacing(v);
-    });
-    void services.settings.getSetting('reader-indent').then((v) => setReaderIndent(v !== 'off'));
-    void services.settings.getSetting('reader-align').then((v) => setReaderJustify(v !== 'off'));
-    void services.settings.getSetting(`dialogue-voices:${projectId}`).then((v) => setDialogueVoices(v !== 'off'));
-    void services.settings.getSetting('reader-font-family').then((v) => {
-      if (v === 'serif' || v === 'sans' || v === 'system') setReaderFontFamily(v);
-    });
-    void services.settings.getSetting('reader-immersive').then((v) => setImmersive(v !== 'off'));
-    void services.settings.getSetting('volume-key-turn').then((v) => setVolumeKeyTurn(v === 'on'));
-    void services.settings.getSetting('reader-page-sound').then((v) => setPageSound(v === 'on'));
-    void services.settings.getSetting('word-karaoke').then((v) => setWordKaraoke(v === 'on'));
-    void services.settings.getSetting('reader-allow-rotation').then((v) => setAllowRotation(v === 'on'));
-    void services.settings.getSetting('reader-theme').then((v) => {
-      if (v === 'paper' || v === 'green' || v === 'white' || v === 'night') setReaderTheme(v);
-    });
-    void services.settings.getPageTurnStyle().then(setPageTurnStyle);
-    void services.settings.getSetting('reader-brightness').then((v) => {
-      const parsed = v === null ? NaN : Number.parseFloat(v);
-      if (Number.isFinite(parsed)) setReaderBrightness(Math.min(1, Math.max(0.35, parsed)));
-    });
-    void services.settings.getSetting('reader-eye-care').then((v) => setReaderEyeCare(v === 'on'));
     void services.reading.restorePosition(projectId, library.chapters).then((position) => {
-      if (!position || position.charOffset === 0) return; // 无历史位置/在开头 → 停留目录
+      if (!position) return;
+      // 音频断点优先作为「继续收听」入口；不影响文本阅读位置的恢复逻辑
+      if (position.audioSegmentOrdinal !== undefined) {
+        setResumeListening({
+          chapterId: position.chapterId,
+          segmentOrdinal: position.audioSegmentOrdinal,
+          offsetMs: position.audioOffsetMs ?? 0,
+        });
+      }
+      if (position.charOffset === 0) return; // 无历史位置/在开头 → 停留目录
       void openChapterRef.current(position.chapterId, position.charOffset);
     });
      
@@ -246,11 +197,14 @@ export default function ProjectWorkbenchScreen() {
         chapter: result.value.chapter,
         chapterText: result.value.chapterText,
         paragraphs: result.value.paragraphs,
+        offsetMap: result.value.offsetMap,
       });
-      setPendingOffset(charOffset);
+      // 落库偏移是原文坐标，阅读器用展示坐标（B1）
+      const displayOffset = result.value.offsetMap.toDisplay(charOffset);
+      setPendingOffset(displayOffset);
       // 阅读统计基点随切章重置（issue #32）：否则 charsRead = 跨章全书偏移差，字数统计虚高
-      lastKnownOffsetRef.current = charOffset;
-      setCurrentOffset(charOffset);
+      lastKnownOffsetRef.current = displayOffset;
+      setCurrentOffset(displayOffset);
       setView('reader');
     },
     [projectId, services, library],
@@ -301,6 +255,7 @@ export default function ProjectWorkbenchScreen() {
     },
     [generation, t],
   );
+  startGenerationAlertRef.current = startGenerationAlert;
 
   // 完成时刻（issue #131）：进入 done 的瞬间 toast 庆祝，替代无声的文字变化（peak-end）；
   // 同时把该章记入已生成表并持久化（issue #130 目录状态点数据源）。
@@ -355,19 +310,6 @@ export default function ProjectWorkbenchScreen() {
     });
     return unsubscribe;
   }, [generation, projectId, services]);
-  const playWithAlert = useCallback(
-    (chapterId: string) => {
-      void playback.playChapter(chapterId).then((result) => {
-        if (!result.ok) {
-          Alert.alert(t('reader.playChapter'), result.error.message, [
-            { text: t('common.cancel'), style: 'cancel' },
-            { text: t('workbench.generateChapter'), onPress: () => startGenerationAlert(chapterId) },
-          ]);
-        }
-      });
-    },
-    [playback, startGenerationAlert, t],
-  );
 
   // 重新分章（issue #65 收进右侧抽屉）：提案生成后跳审阅
   const handleResplit = useCallback(() => {
@@ -447,8 +389,16 @@ export default function ProjectWorkbenchScreen() {
 
   // 划线与笔记（v0.12.0）：当前书全部区间下发给阅读器渲染
   const annotationRanges = useMemo(
-    () => annotations.annotations.map((a) => ({ start: a.startOffset, end: a.endOffset })),
-    [annotations.annotations],
+    () =>
+      current
+        ? annotations.annotations
+            .filter((a) => a.chapterId === current.chapter.id)
+            .map((a) => ({
+              start: Math.min(current.offsetMap.toDisplay(a.startOffset), current.offsetMap.toDisplay(a.endOffset)),
+              end: Math.max(current.offsetMap.toDisplay(a.startOffset), current.offsetMap.toDisplay(a.endOffset)),
+            }))
+        : [],
+    [annotations.annotations, current],
   );
   /** 书签列表（v0.19.0 阅读器底栏入口）：补上章节标题，供阅读器直接展示 */
   const readerBookmarks = useMemo<ReaderBookmark[]>(
@@ -456,11 +406,14 @@ export default function ProjectWorkbenchScreen() {
       bookmarks.bookmarks.map((bookmark) => ({
         id: bookmark.id,
         chapterId: bookmark.chapterId,
-        charOffset: bookmark.charOffset,
+        charOffset:
+          current && bookmark.chapterId === current.chapter.id
+            ? current.offsetMap.toDisplay(bookmark.charOffset)
+            : bookmark.charOffset,
         excerpt: bookmark.excerpt,
         chapterTitle: chapters.find((chapter) => chapter.id === bookmark.chapterId)?.title ?? '',
       })),
-    [bookmarks.bookmarks, chapters],
+    [bookmarks.bookmarks, chapters, current],
   );
 
   const handleAnnotate = useCallback(
@@ -472,8 +425,10 @@ export default function ProjectWorkbenchScreen() {
         return;
       }
       if (kind === 'underline') {
+        const start = current.offsetMap.toSource(longPressRange.start);
+        const end = current.offsetMap.toSource(longPressRange.end);
         void annotations
-          .add(current.chapter.id, longPressRange.start, longPressRange.end, '')
+          .add(current.chapter.id, start, end, '')
           .then((result) => {
             // 失败保留选区并提示（issue #33）：静默关闭会让用户误以为已保存
             if (result.ok) setLongPressRange(null);
@@ -482,40 +437,18 @@ export default function ProjectWorkbenchScreen() {
         return;
       }
       // 笔记：对话框输入后写入
-      setDialog({ kind: 'note-annotation', title: t('workbench.writeNoteTitle'), range: longPressRange, initial: '' });
+      setDialog({
+        kind: 'note-annotation',
+        title: t('workbench.writeNoteTitle'),
+        range: {
+          start: current.offsetMap.toSource(longPressRange.start),
+          end: current.offsetMap.toSource(longPressRange.end),
+        },
+        initial: '',
+      });
     },
     [annotations, current, longPressRange],
   );
-
-  // 睡眠定时循环（v0.11.0）：关 → 15 分 → 30 分 → 60 分 → 播完本章 → 播完本段 → 关
-  const sleepModes = ['off', 'm15', 'm30', 'm60', 'chapter', 'segment'] as const;
-  const [sleepModeKey, setSleepModeKey] = useState<(typeof sleepModes)[number]>('off');
-  const sleepLabel =
-    sleepModeKey === 'off'
-      ? t('reader.sleepOff')
-      : sleepModeKey === 'm15'
-        ? t('reader.sleepMinutes', { minutes: 15 })
-        : sleepModeKey === 'm30'
-          ? t('reader.sleepMinutes', { minutes: 30 })
-          : sleepModeKey === 'm60'
-            ? t('reader.sleepMinutes', { minutes: 60 })
-            : sleepModeKey === 'chapter'
-              ? t('reader.sleepChapter')
-              : t('reader.sleepSegment');
-  const cycleSleep = useCallback(async () => {
-    const next = sleepModes[(sleepModes.indexOf(sleepModeKey) + 1) % sleepModes.length];
-    setSleepModeKey(next);
-    if (next === 'off') {
-      playback.cancelSleepTimer();
-      return;
-    }
-    if (next === 'chapter' || next === 'segment') {
-      await playback.setSleepTimer(next);
-      return;
-    }
-    const minutes = next === 'm15' ? 15 : next === 'm30' ? 30 : 60;
-    await playback.setSleepTimer('minutes', minutes);
-  }, [sleepModeKey, playback]);
 
   // 本章剩余时长预估（v0.11.0）：听读按当前倍速语速（≈4.2 字/秒@1×），阅读按 500 字/分
   const [currentOffset, setCurrentOffset] = useState(0);
@@ -535,9 +468,10 @@ export default function ProjectWorkbenchScreen() {
       const now = Date.now();
       if (now - lastSaveRef.current < 1500) return; // 节流
       lastSaveRef.current = now;
-      void services.reading.savePosition(projectId, chapterId, charOffset);
+      const sourceOffset = current?.offsetMap.toSource(charOffset) ?? charOffset;
+      void services.reading.savePosition(projectId, chapterId, sourceOffset);
     },
-    [projectId, services],
+    [current, projectId, services],
   );
 
   // 滚动模式顶边段变化（阅读器按 scrollY 互查后上报）：统计基点/ETA/节流落库
@@ -638,7 +572,14 @@ export default function ProjectWorkbenchScreen() {
         highlightOffset={
           playback.state.chapterId === current.chapter.id ? playback.state.segmentStartOffset : null
         }
-        highlightRange={highlightRange}
+        highlightRange={
+          highlightRange && current
+            ? {
+                start: current.offsetMap.toDisplay(highlightRange.start),
+                end: current.offsetMap.toDisplay(highlightRange.end),
+              }
+            : highlightRange
+        }
         playingThisChapter={playback.state.chapterId === current.chapter.id}
         playbackStatus={playback.state.status}
         playbackRate={playback.state.rate}
@@ -664,51 +605,17 @@ export default function ProjectWorkbenchScreen() {
           const next = rates[(rates.indexOf(playback.state.rate) + 1) % rates.length];
           void playback.setRate(next);
         }}
-        onSelectFontSize={(key) => {
-          setReaderFontSize(key);
-          void services.reading.saveReaderPrefs(projectId, readerMode, key);
-        }}
-        onSelectLineSpacing={(key) => {
-          setReaderLineSpacing(key);
-          void services.settings.setSetting('reader-line-spacing', key);
-        }}
-        onSelectParagraphSpacing={(key) => {
-          setReaderParagraphSpacing(key);
-          void services.settings.setSetting('reader-paragraph-spacing', key);
-        }}
-        onToggleIndent={() => {
-          const next = !readerIndent;
-          setReaderIndent(next);
-          void services.settings.setSetting('reader-indent', next ? 'on' : 'off');
-        }}
-        onToggleJustify={() => {
-          const next = !readerJustify;
-          setReaderJustify(next);
-          void services.settings.setSetting('reader-align', next ? 'on' : 'off');
-        }}
-        onSelectMargin={(key) => {
-          setReaderMargin(key);
-          void services.settings.setSetting('reader-margin', key);
-        }}
-        onSelectTheme={(key) => {
-          setReaderTheme(key);
-          void services.settings.setSetting('reader-theme', key);
-        }}
-        onBrightnessChange={(value) => setReaderBrightness(Math.min(1, Math.max(0.35, value)))}
-        onToggleEyeCare={() => {
-          const next = !readerEyeCare;
-          setReaderEyeCare(next);
-          void services.settings.setSetting('reader-eye-care', next ? 'on' : 'off');
-        }}
-        onToggleMode={() => {
-          const next = readerMode === 'paged' ? 'scroll' : 'paged';
-          setReaderMode(next);
-          void services.reading.saveReaderPrefs(projectId, next, readerFontSize);
-        }}
-        onSelectPageTurnStyle={(style) => {
-          setPageTurnStyle(style);
-          void services.settings.setPageTurnStyle(style);
-        }}
+        onSelectFontSize={selectFontSize}
+        onSelectLineSpacing={selectLineSpacing}
+        onSelectParagraphSpacing={selectParagraphSpacing}
+        onToggleIndent={toggleIndent}
+        onToggleJustify={toggleJustify}
+        onSelectMargin={selectMargin}
+        onSelectTheme={selectTheme}
+        onBrightnessChange={changeBrightness}
+        onToggleEyeCare={toggleEyeCare}
+        onToggleMode={toggleReaderMode}
+        onSelectPageTurnStyle={selectPageTurnStyle}
         onPageChange={(charOffset) => {
           setLastPageOffset(charOffset);
           lastKnownOffsetRef.current = charOffset;
@@ -729,25 +636,24 @@ export default function ProjectWorkbenchScreen() {
                 ? t('reader.medium')
                 : t('characters.rateFast')
         }
-        onCycleAutoScroll={() => {
-          setAutoScrollPaused(false);
-          const cycle: ('off' | 'slow' | 'standard' | 'fast')[] = ['off', 'slow', 'standard', 'fast'];
-          setAutoScrollSpeed(cycle[(cycle.indexOf(autoScrollSpeed) + 1) % cycle.length]);
-        }}
+        onCycleAutoScroll={cycleAutoScroll}
         onSeekSegment={(index) => void playback.seekToSegment(index)}
-        onScrollTap={() => {
-          if (autoScrollSpeed !== 'off') setAutoScrollPaused((p) => !p);
-        }}
+        onPreviewSegment={(index) => void playback.seekToSegment(index)}
+        onScrollTap={toggleAutoScrollPause}
         annotations={annotationRanges}
-        wordHighlight={wordKaraoke ? (playback.state.wordHighlight ?? null) : null}
+        wordHighlight={
+          wordKaraoke && playback.state.wordHighlight && current
+            ? {
+                start: current.offsetMap.toDisplay(playback.state.wordHighlight.start),
+                end: current.offsetMap.toDisplay(playback.state.wordHighlight.end),
+              }
+            : null
+        }
         longPressRange={longPressRange}
         onLongPressText={setLongPressRange}
         onAnnotate={handleAnnotate}
         fontFamily={readerFontFamily}
-        onSelectFontFamily={(key) => {
-          setReaderFontFamily(key);
-          void services.settings.setSetting('reader-font-family', key);
-        }}
+        onSelectFontFamily={selectFontFamily}
         chapterEta={chapterEta}
         sleepLabel={sleepLabel}
         onCycleSleep={() => void cycleSleep()}
@@ -758,7 +664,7 @@ export default function ProjectWorkbenchScreen() {
         onAddBookmark={() => {
           const offset = lastPageOffset >= 0 ? lastPageOffset : pendingOffset;
           const excerpt = current.chapterText.slice(offset, offset + 20);
-          void bookmarks.add(current.chapter.id, offset, excerpt);
+          void bookmarks.add(current.chapter.id, current.offsetMap.toSource(offset), excerpt);
         }}
         bookmarks={readerBookmarks}
         onOpenBookmark={(bookmark) => {
@@ -800,6 +706,16 @@ export default function ProjectWorkbenchScreen() {
             else playWithAlert(current.chapter.id);
           },
         })}
+        {resumeListening
+          ? drawerEntry({
+              icon: 'headset-outline',
+              label: t('workbench.resumeListening'),
+              onPress: () => {
+                setReaderDrawerOpen(false);
+                resumeListeningChapter();
+              },
+            })
+          : null}
         {drawerEntry({
           icon: 'musical-notes-outline',
           label: t('workbench.generateChapter'),
@@ -912,7 +828,7 @@ export default function ProjectWorkbenchScreen() {
               <Pressable accessibilityRole="button"
                 className="rounded-lg bg-raised px-3 py-1.5 dark:bg-raised-night"
                 disabled={generation.busy}
-                onPress={() => void generation.exportChapter(generation.progress!.jobId)}
+                onPress={() => void generation.exportChapter(generation.progress!.chapterId)}
               >
                 <Text className="text-xs text-ink dark:text-ink-night">{t('workbench.exportMp3')}</Text>
               </Pressable>
@@ -1342,11 +1258,7 @@ export default function ProjectWorkbenchScreen() {
           icon: 'mic-outline',
           label: `${t('workbench.dialogueVoices')} · ${dialogueVoices ? t('common.on') : t('common.off')}`,
           active: dialogueVoices,
-          onPress: () => {
-            const next = !dialogueVoices;
-            setDialogueVoices(next);
-            void services.settings.setSetting(`dialogue-voices:${projectId}`, next ? 'on' : 'off');
-          },
+          onPress: toggleDialogueVoices,
         })}
       </SideDrawer>
 

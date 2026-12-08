@@ -126,7 +126,7 @@ export interface ReaderViewProps {
   /** 搜索命中区间（字符级高亮） */
   highlightRange: HighlightRange | null;
   playingThisChapter: boolean;
-  playbackStatus: 'idle' | 'playing' | 'paused' | 'done';
+  playbackStatus: 'idle' | 'waiting' | 'playing' | 'paused' | 'done';
   playbackRate: number;
   segmentIndex: number;
   segmentCount: number;
@@ -171,6 +171,8 @@ export interface ReaderViewProps {
   onCycleAutoScroll(): void;
   /** 播放段级滑条：拖动跨段跳转 */
   onSeekSegment(index: number): void;
+  /** 拖动过程预览：即时定位（不等待松手） */
+  onPreviewSegment?(index: number): void;
   /** 滚动模式点击正文：滚屏运行时暂停/恢复 */
   onScrollTap(): void;
   /** 字体族：衬线/黑体/系统 */
@@ -675,6 +677,7 @@ export function ReaderView(props: ReaderViewProps) {
 
   const playingHere = props.playingThisChapter && props.playbackStatus === 'playing';
   const pausedHere = props.playingThisChapter && props.playbackStatus === 'paused';
+  const waitingHere = props.playingThisChapter && props.playbackStatus === 'waiting';
 
   // ---------------------------------------------------------------- 片段构造
 
@@ -1204,6 +1207,10 @@ export function ReaderView(props: ReaderViewProps) {
             <Ionicons name="pause" size={14} color={theme.actionHex} />
             <Text className={`text-[11px] ${theme.actionText}`}>{t('reader.pause')}</Text>
           </Pressable>
+        ) : waitingHere ? (
+          <View className="flex-row items-center gap-1.5 rounded-xl px-4 py-2 bg-raised dark:bg-raised-night">
+            <Text className="text-[11px] text-muted dark:text-muted-night">{t('reader.waitingForAudio')}</Text>
+          </View>
         ) : pausedHere ? (
           <Pressable
             accessibilityRole="button"
@@ -1256,7 +1263,7 @@ export function ReaderView(props: ReaderViewProps) {
             trackColor={theme.mutedHex}
             fillColor={theme.textHex}
             thumbColor={theme.actionHex}
-            onPreview={() => undefined}
+            onPreview={(index) => props.onPreviewSegment?.(index)}
             onCommit={(index) => {
               if (index !== props.segmentIndex) {
                 hapticLight();
