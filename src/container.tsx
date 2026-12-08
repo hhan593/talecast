@@ -62,6 +62,8 @@ class WebNoopAudioPlayer {
   async seek() { throw new Error('Web 预览不支持播放'); }
   async setRate() { throw new Error('Web 预览不支持播放'); }
   async setVolume(): Promise<void> { /* noop：睡眠渐弱在 Web 退化为直接暂停 */ }
+  async getPosition(): Promise<number> { return 0; }
+  async getDuration(): Promise<number> { return 0; }
   onProgress(): () => void { return () => undefined; }
   onPlaybackEnd(): () => void { return () => undefined; }
   release(): void { /* noop */ }
@@ -115,6 +117,7 @@ const playbackService = createPlaybackService({
   audioPlayer,
   audioFileStore: sandboxAudioFileStore,
   generationStore: adapters.generationStore,
+  projectRepository: adapters.projectRepository,
   libraryQuery,
   settingsRepository: adapters.settingsRepository,
   readingStateRepository: adapters.readingStateRepository,
@@ -165,6 +168,7 @@ const services = {
   reading: createReadingService({
     readingStateRepository: adapters.readingStateRepository,
     libraryQuery,
+    settingsRepository: adapters.settingsRepository,
   }),
   voices: createVoicesService({ ttsGateway: edgeTtsGateway, voiceRepository: adapters.voiceRepository }),
   characters: createCharactersService({
@@ -188,6 +192,7 @@ const services = {
     exporter: new Mp3ChapterExporter(),
     receiptStore: adapters.receiptStore,
     cacheDirUri: EXPORTS_DIR_URI,
+    generationService,
   }),
   settings: createSettingsService({
     settingsRepository: adapters.settingsRepository,

@@ -295,6 +295,35 @@ describe('P1 导入 → 分章 → 采用/撤销 → 编辑 全流程', () => {
     expect(chapters[chapters.length - 1].endOffset).toBe(text.length);
   });
 
+  it('收听断点：恢复阅读位置时带回段序号与段内偏移（A2）', async () => {
+    const s = setup();
+    const bytes = await loadSample();
+    await s.importService.importSource({ commandId: 'c-import-audio', projectId: 'p1', fileName: 'n.txt', bytes });
+    const chapters = await s.library.listChapters('p1');
+    await s.readingStates.set({
+      projectId: 'p1',
+      chapterId: chapters[1].id,
+      charOffset: 42,
+      audioSegmentOrdinal: 3,
+      audioOffsetMs: 1500,
+      readerMode: null,
+      fontSize: null,
+    });
+
+    expect(await s.reading.restorePosition('p1', chapters)).toEqual({
+      chapterId: chapters[1].id,
+      charOffset: 42,
+      audioSegmentOrdinal: 3,
+      audioOffsetMs: 1500,
+    });
+
+    const rebuilt = [chapters[0]];
+    expect(await s.reading.restorePosition('p1', rebuilt)).toEqual({
+      chapterId: chapters[0].id,
+      charOffset: 0,
+    });
+  });
+
   it('阅读位置：恢复时对已消失章节回退第一章', async () => {
     const s = setup();
     const bytes = await loadSample();

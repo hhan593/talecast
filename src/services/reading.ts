@@ -1,5 +1,5 @@
 import { splitParagraphs, type Paragraph } from '@/domain/source';
-import { applyReplacements, deserializeRules } from '@/domain/replacement';
+import { applyReplacementsWithMap, deserializeRules, type OffsetMap } from '@/domain/replacement';
 import type { ReadingStateRepository } from '@/domain/ports';
 import { errError, err, ok, type Result } from '@/domain/result';
 import type { Chapter } from '@/domain/types';
@@ -19,6 +19,9 @@ export interface ReadingDeps {
 export interface ReadingPosition {
   chapterId: string;
   charOffset: number;
+  /** 音频断点（A2）：仅当存在可恢复的收听位置时返回 */
+  audioSegmentOrdinal?: number;
+  audioOffsetMs?: number;
 }
 
 export interface ChapterTextResult {
@@ -26,6 +29,8 @@ export interface ChapterTextResult {
   /** 章节正文（解码文本切片） */
   chapterText: string;
   paragraphs: Paragraph[];
+  /** B1：展示文本 ↔ 原文偏移换算（未启用净化时为恒等映射） */
+  offsetMap: OffsetMap;
 }
 
 export function createReadingService(deps: ReadingDeps) {
@@ -40,7 +45,12 @@ export function createReadingService(deps: ReadingDeps) {
       if (!exists) {
         return { chapterId: chapters[0].id, charOffset: 0 };
       }
-      return { chapterId: state.chapterId, charOffset: state.charOffset ?? 0 };
+      const position: ReadingPosition = { chapterId: state.chapterId, charOffset: state.charOffset ?? 0 };
+      if (state.audioSegmentOrdinal !== null) {
+        position.audioSegmentOrdinal = state.audioSegmentOrdinal;
+        position.audioOffsetMs = state.audioOffsetMs ?? 0;
+      }
+      return position;
     },
 
     savePosition(projectId: string, chapterId: string, charOffset: number): Promise<void> {
@@ -90,18 +100,21 @@ export function createReadingService(deps: ReadingDeps) {
       const slice = await deps.libraryQuery.readChapterSlice(projectId, chapterId);
       if (!slice) return errError('chapterMissing');
       const { chapter, chapterText: rawText } = slice;
-      // 净化（RE-3）：展示层变换，来源不变
-      let chapterText = rawText;
+      // B1：净化只影响展示，audio/TTS 仍用原文；偏移通过 offsetMap 往返
+      let rulesJson: string | null = null;
       if (deps.settingsRepository) {
-        const rulesJson = await deps.settingsRepository.get('replacement-rules');
-        if (rulesJson) {
-          chapterText = applyReplacements(rawText, deserializeRules(rulesJson));
-        }
+        rulesJson = await deps.settingsRepository.get('replacement-rules');
       }
+      const offsetMap = applyReplacementsWithMap(
+        rawText,
+        rulesJson ? deserializeRules(rulesJson) : [],
+      );
+      const chapterText = offsetMap.text;
       return ok({
         chapter,
         chapterText,
         paragraphs: splitParagraphs(chapterText, chapter.startOffset),
+        offsetMap,
       });
     },
   };

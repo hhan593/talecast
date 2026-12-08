@@ -2,6 +2,9 @@
  * 替换净化规则（docs/design/2026-11-19-reading-experience-plan.md RE-3）：
  * 展示层变换——来源不变（sha256 不变）。规则列表在阅读/导出时应用于文本。
  * Legado 风格：find（正则或字面量）→ replace。默认模板去常见页眉页脚广告。
+ *
+ * B1 决策：净化只影响阅读展示，TTS 仍用原文。因此这里同时维护
+ * 「展示偏移 ↔ 原文偏移」映射，供高亮/书签/标注往返换算。
  */
 
 export interface ReplacementRule {
@@ -19,24 +22,119 @@ export const DEFAULT_REPLACEMENT_RULES: ReplacementRule[] = [
   { find: '^\\s*[（(]?首发[\\S\\s]*?[）)]?\\s*$', replace: '', isRegex: true },
 ];
 
-/** 应用替换规则列表到文本（顺序执行，行为保持——来源不变） */
-export function applyReplacements(
+export interface OffsetMap {
+  /** 净化后的展示文本 */
+  text: string;
+  /** 展示偏移 → 原文偏移 */
+  toSource(displayOffset: number): number;
+  /** 原文偏移 → 展示偏移（删除区间折到删除前的展示位置） */
+  toDisplay(sourceOffset: number): number;
+}
+
+function expandReplacement(template: string, match: string, groups: string[]): string {
+  return template.replace(/\$(\d+|&)/g, (_token, code: string) => {
+    if (code === '&') return match;
+    const index = Number(code);
+    return groups[index - 1] ?? '';
+  });
+}
+
+/** 单条规则应用，并同步维护每个展示字符对应的原文偏移 */
+function applyStep(
   text: string,
-  rules: ReplacementRule[],
-): string {
-  let result = text;
-  for (const rule of rules) {
-    if (rule.isRegex) {
-      try {
-        result = result.replace(new RegExp(rule.find, 'gm'), rule.replace);
-      } catch {
-        // 无效正则：跳过该规则（不抛错——净化是可选增强）
-      }
-    } else {
-      result = result.split(rule.find).join(rule.replace);
+  charSourceOffsets: number[],
+  rule: ReplacementRule,
+): { text: string; charSourceOffsets: number[] } {
+  const out: string[] = [];
+  const offsets: number[] = [];
+  let cursor = 0;
+
+  const pushSlice = (from: number, to: number) => {
+    for (let i = from; i < to; i += 1) {
+      out.push(text[i]);
+      offsets.push(charSourceOffsets[i] ?? i);
     }
+  };
+  const pushReplacement = (replacement: string, sourceOffset: number) => {
+    if (replacement.length === 0) return;
+    out.push(replacement);
+    for (let i = 0; i < replacement.length; i += 1) offsets.push(sourceOffset);
+  };
+
+  if (rule.isRegex) {
+    let regex: RegExp;
+    try {
+      regex = new RegExp(rule.find, 'gm');
+    } catch {
+      return { text, charSourceOffsets };
+    }
+    let match: RegExpExecArray | null;
+    while ((match = regex.exec(text)) !== null) {
+      pushSlice(cursor, match.index);
+      const captures = match.slice(1).filter((value): value is string => typeof value === 'string');
+      pushReplacement(expandReplacement(rule.replace, match[0], captures), charSourceOffsets[match.index] ?? match.index);
+      cursor = match.index + match[0].length;
+      if (match[0].length === 0) regex.lastIndex += 1;
+    }
+  } else if (rule.find.length > 0) {
+    let index = 0;
+    let found = text.indexOf(rule.find, index);
+    while (found !== -1) {
+      pushSlice(index, found);
+      pushReplacement(rule.replace, charSourceOffsets[found] ?? found);
+      index = found + rule.find.length;
+      found = text.indexOf(rule.find, index);
+    }
+    cursor = index;
   }
-  return result;
+
+  pushSlice(cursor, text.length);
+  return { text: out.join(''), charSourceOffsets: offsets };
+}
+
+/** 应用替换规则并返回双向偏移映射；无规则时返回恒等映射 */
+export function applyReplacementsWithMap(text: string, rules: ReplacementRule[]): OffsetMap {
+  let current = text;
+  let charSourceOffsets = Array.from({ length: text.length }, (_, i) => i);
+  for (const rule of rules) {
+    const next = applyStep(current, charSourceOffsets, rule);
+    current = next.text;
+    charSourceOffsets = next.charSourceOffsets;
+  }
+
+  const sourceToDisplay = new Map<number, number>();
+  for (let i = 0; i <= charSourceOffsets.length; i += 1) {
+    const source = i === charSourceOffsets.length ? text.length : charSourceOffsets[i];
+    if (!sourceToDisplay.has(source)) sourceToDisplay.set(source, i);
+  }
+
+  return {
+    text: current,
+    toSource(displayOffset) {
+      if (displayOffset <= 0) return 0;
+      if (displayOffset >= charSourceOffsets.length) return text.length;
+      return charSourceOffsets[displayOffset] ?? charSourceOffsets[displayOffset - 1] ?? 0;
+    },
+    toDisplay(sourceOffset) {
+      if (sourceOffset <= 0) return 0;
+      const exact = sourceToDisplay.get(sourceOffset);
+      if (exact !== undefined) return Math.min(exact, current.length);
+      for (let source = sourceOffset; source <= text.length; source += 1) {
+        const found = sourceToDisplay.get(source);
+        if (found !== undefined) return Math.min(found, current.length);
+      }
+      for (let source = sourceOffset - 1; source >= 0; source -= 1) {
+        const found = sourceToDisplay.get(source);
+        if (found !== undefined) return Math.min(found, current.length);
+      }
+      return current.length;
+    },
+  };
+}
+
+/** 应用替换规则列表到文本（顺序执行，行为保持——来源不变） */
+export function applyReplacements(text: string, rules: ReplacementRule[]): string {
+  return applyReplacementsWithMap(text, rules).text;
 }
 
 /** 序列化/反序列化（settings 表存储） */
