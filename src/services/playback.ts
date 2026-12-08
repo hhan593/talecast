@@ -33,7 +33,8 @@ export interface PlaybackState {
 
 interface QueueItem {
   ordinal: number;
-  filePath: string;
+  jobId: string;
+  filePath: string | null;
   text: string;
   startOffset: number;
   endOffset: number;
@@ -76,6 +77,9 @@ export function createPlaybackService(deps: PlaybackDeps) {
   let queueProjectId: string | null = null;
   let lastPersistMs = 0;
   let rate = 1;
+  let playbackEpoch = 0;
+  let switchToken = 0;
+  let pendingReloadIndex: number | null = null;
   let sleepTimerHandle: number | null = null;
   /** 渐弱代次：取消/新定时器/新播放使旧渐弱链失效 */
   let fadeGeneration = 0;
@@ -135,28 +139,47 @@ export function createPlaybackService(deps: PlaybackDeps) {
     return null;
   }
 
+  async function ensureItemFilePath(item: QueueItem, expectedEpoch: number): Promise<string | null> {
+    if (item.filePath) return item.filePath;
+    const readyPath = await deps.generationService?.waitForSegmentReady?.(item.jobId, item.ordinal);
+    if (expectedEpoch !== playbackEpoch || !readyPath) return null;
+    item.filePath = readyPath;
+    return readyPath;
+  }
+
   async function loadAndPlay(index: number): Promise<void> {
     // 新播放使进行中的渐弱链失效（issue #28：渐弱 3 秒窗口内开播新章会被旧链降音量并暂停）
     invalidateFadeForNewPlayback();
+    const expectedEpoch = ++playbackEpoch;
+    pendingReloadIndex = null;
     const item = queue[index];
+    if (!item) return;
+    const filePath = await ensureItemFilePath(item, expectedEpoch);
+    if (!filePath || expectedEpoch !== playbackEpoch) {
+      if (expectedEpoch === playbackEpoch) setState({ status: 'idle', wordHighlight: null });
+      return;
+    }
     // 词级时间线随段加载（v0.13.0）：伴生 JSON 读取失败视为无卡拉OK
     if (deps.audioFileStore?.readText) {
       try {
-        const raw = await deps.audioFileStore.readText(item.filePath);
+        const raw = await deps.audioFileStore.readText(filePath);
         const parsed = JSON.parse(raw) as { words?: { offsetMs: number; durationMs: number; word: string }[] };
         item.words = Array.isArray(parsed.words) ? parsed.words : null;
       } catch {
         item.words = null;
       }
     }
+    if (expectedEpoch !== playbackEpoch) return;
     setState({ wordHighlight: null });
-    await deps.audioPlayer.load(item.filePath);
+    await deps.audioPlayer.load(filePath);
+    if (expectedEpoch !== playbackEpoch) return;
     if (rate !== 1) await deps.audioPlayer.setRate(rate);
     try {
       await deps.audioPlayer.setVolume(1);
     } catch {
       // 音量重置失败不影响播放
     }
+    if (expectedEpoch !== playbackEpoch) return;
     await deps.audioPlayer.play();
     setState({
       status: 'playing',
@@ -224,22 +247,46 @@ export function createPlaybackService(deps: PlaybackDeps) {
     }
   });
 
-  /** 组建章播放队列：done 任务段按序回定位全文偏移（playChapter 与自动连播共用） */
-  async function buildQueue(projectId: string, chapterId: string): Promise<Result<{ segmentCount: number }>> {
-    const jobs = await deps.generationStore.listJobsByChapter(projectId, chapterId);
-    // 取最新 done（换音色重新生成会并存新旧两个 done 任务，必须播新音色那份；
-    // 注释曾写「最近一次」但 find 只取数组第一个，语义显式化）
-    const doneJob = jobs
+  function pickMatchingJob(
+    jobs: GenerationJobRecord[],
+    currentInputHash: string | null,
+    allowRunningJob: boolean,
+  ): GenerationJobRecord | null {
+    const scoped = currentInputHash ? jobs.filter((job) => job.inputHash === currentInputHash) : jobs;
+    const latestDone = scoped
       .filter((job) => job.status === 'done')
       .reduce<GenerationJobRecord | null>(
         (latest, job) => (latest === null || job.updatedAt > latest.updatedAt ? job : latest),
         null,
       );
-    if (!doneJob) return errError('noDoneAudio');
+    if (latestDone) return latestDone;
+    if (!allowRunningJob) return null;
+    return scoped
+      .filter((job) => job.status === 'running' || job.status === 'pending')
+      .reduce<GenerationJobRecord | null>(
+        (latest, job) => (latest === null || job.updatedAt > latest.updatedAt ? job : latest),
+        null,
+      );
+  }
 
-    const segments = (await deps.generationStore.listSegments(doneJob.id)).filter(
-      (segment) => segment.status === 'done' && segment.filePath !== null,
-    );
+  /** 组建章播放队列：优先匹配当前音色 inputHash（playChapter 与自动连播共用） */
+  async function buildQueue(
+    projectId: string,
+    chapterId: string,
+    options: { allowRunningJob?: boolean } = {},
+  ): Promise<Result<{ segmentCount: number }>> {
+    const jobs = await deps.generationStore.listJobsByChapter(projectId, chapterId);
+    const currentInputHash = deps.generationService?.resolveChapterInputHash
+      ? await deps.generationService.resolveChapterInputHash(projectId, chapterId)
+      : null;
+    const targetJob = pickMatchingJob(jobs, currentInputHash, options.allowRunningJob ?? false);
+    if (!targetJob) return errError('noDoneAudio');
+
+    const allSegments = await deps.generationStore.listSegments(targetJob.id);
+    const segments =
+      targetJob.status === 'done'
+        ? allSegments.filter((segment) => segment.status === 'done' && segment.filePath !== null)
+        : allSegments;
     if (segments.length === 0) return errError('noAudioSegments');
 
     const slice = await deps.libraryQuery.readChapterSlice(projectId, chapterId);
@@ -254,7 +301,8 @@ export function createPlaybackService(deps: PlaybackDeps) {
       const endOffset = startOffset + segment.text.length;
       queue.push({
         ordinal: segment.ordinal,
-        filePath: segment.filePath!,
+        jobId: targetJob.id,
+        filePath: segment.status === 'done' ? segment.filePath : null,
         text: segment.text,
         startOffset,
         endOffset,
@@ -278,9 +326,6 @@ export function createPlaybackService(deps: PlaybackDeps) {
     const currentIndex = chapters.findIndex((c) => c.id === finishedChapterId);
     const nextChapter = chapters[currentIndex + 1];
     if (!nextChapter) return;
-    const jobs = await deps.generationStore.listJobsByChapter(projectId, nextChapter.id);
-    const doneJob = jobs.find((job) => job.status === 'done');
-    if (!doneJob) return; // 下一章未生成：停止（不自动触发生成——生成需用户发起）
     await playChapter(projectId, nextChapter.id, 0);
   }
 
@@ -294,7 +339,7 @@ export function createPlaybackService(deps: PlaybackDeps) {
     chapterId: string,
     startSegmentIndex = 0,
   ): Promise<Result<{ segmentCount: number }>> {
-    const built = await buildQueue(projectId, chapterId);
+    const built = await buildQueue(projectId, chapterId, { allowRunningJob: true });
     if (!built.ok) return built;
     const startIndex = Math.min(Math.max(startSegmentIndex, 0), queue.length - 1);
     setState({
@@ -357,6 +402,7 @@ export function createPlaybackService(deps: PlaybackDeps) {
     playChapter,
 
     async pause(): Promise<void> {
+      playbackEpoch += 1;
       await deps.audioPlayer.pause();
       setState({ status: 'paused' });
     },
@@ -364,6 +410,14 @@ export function createPlaybackService(deps: PlaybackDeps) {
     async resume(): Promise<void> {
       // 渐弱 3 秒窗口内点"继续播放"同样不能被旧链接管（issue #28）
       invalidateFadeForNewPlayback();
+      if (pendingReloadIndex !== null && queue[pendingReloadIndex]) {
+        const target = pendingReloadIndex;
+        await loadAndPlay(target);
+        if (state.projectId && state.chapterId) {
+          void deps.generationService?.pregenUpcomingChapters(state.projectId, state.chapterId);
+        }
+        return;
+      }
       await deps.audioPlayer.play();
       setState({ status: 'playing' });
     },
@@ -373,18 +427,24 @@ export function createPlaybackService(deps: PlaybackDeps) {
       if (queue.length === 0 || state.chapterId === null) return errError('noQueue');
       // 跳段是新播放行为：旧渐弱链不得继续降音量/暂停（issue #28）
       invalidateFadeForNewPlayback();
+      const expectedEpoch = ++playbackEpoch;
+      pendingReloadIndex = null;
       const clamped = Math.min(Math.max(index, 0), queue.length - 1);
-      if (clamped === state.segmentIndex) {
+      const item = queue[clamped];
+      const filePath = await ensureItemFilePath(item, expectedEpoch);
+      if (!filePath || expectedEpoch !== playbackEpoch) return errError('noAudioSegments');
+      if (clamped === state.segmentIndex && offsetMs > 0) {
         await deps.audioPlayer.seek(offsetMs);
         return ok(null);
       }
-      await deps.audioPlayer.load(queue[clamped].filePath);
+      await deps.audioPlayer.load(filePath);
+      if (expectedEpoch !== playbackEpoch) return ok(null);
       if (offsetMs > 0) await deps.audioPlayer.seek(offsetMs);
       await deps.audioPlayer.play();
       setState({
         segmentIndex: clamped,
         status: 'playing',
-        segmentStartOffset: queue[clamped].startOffset });
+        segmentStartOffset: item.startOffset });
       return ok(null);
     },
 
@@ -394,6 +454,8 @@ export function createPlaybackService(deps: PlaybackDeps) {
     async playStandalone(uri: string): Promise<Result<null>> {
       // 试听同样独占音频设备：先失效旧渐弱链（issue #28）
       invalidateFadeForNewPlayback();
+      playbackEpoch += 1;
+      pendingReloadIndex = null;
       queue = [];
       setState({
         projectId: null,
@@ -473,7 +535,73 @@ export function createPlaybackService(deps: PlaybackDeps) {
       }
     },
 
+    /**
+     * 音色/韵律切换热更新（路线 B）：
+     * - 取消旧音色的进行中生成与后台预生成；
+     * - 若当前正在播放或暂停某章某段，从该段起优先合成新音色并无缝续播（或就位待播）。
+     */
+    async handleBindingsChanged(projectId: string): Promise<void> {
+      await deps.generationService?.cancelProjectActiveJobs?.(projectId);
+      const activeSession =
+        state.projectId === projectId &&
+        state.chapterId !== null &&
+        (state.status === 'playing' || state.status === 'paused');
+      if (!activeSession || !deps.generationService) {
+        if (queueProjectId === projectId) {
+          queue = [];
+          queueProjectId = null;
+        }
+        return;
+      }
+
+      const token = ++switchToken;
+      playbackEpoch += 1;
+      const chapterId = state.chapterId!;
+      const targetOrdinal = queue[state.segmentIndex]?.ordinal ?? state.segmentIndex;
+      const wasPlaying = state.status === 'playing';
+
+      await deps.audioPlayer.pause().catch(() => undefined);
+      if (token !== switchToken) return;
+
+      const started = await deps.generationService.startGeneration({
+        commandId: `switch-${Date.now()}-${token}`,
+        projectId,
+        chapterId,
+        startOrdinal: targetOrdinal,
+      });
+      if (!started.ok || token !== switchToken) return;
+
+      const readyPath = await deps.generationService.waitForSegmentReady?.(started.value.jobId, targetOrdinal);
+      if (!readyPath || token !== switchToken) return;
+
+      const built = await buildQueue(projectId, chapterId, { allowRunningJob: true });
+      if (!built.ok || token !== switchToken) return;
+
+      const targetIndex = Math.max(
+        0,
+        queue.findIndex((item) => item.ordinal === targetOrdinal),
+      );
+      setState({
+        segmentCount: queue.length,
+        segmentIndex: targetIndex,
+        segmentStartOffset: queue[targetIndex]?.startOffset ?? state.segmentStartOffset,
+        queueOffsets: queue.map((item) => item.startOffset),
+      });
+
+      if (wasPlaying) {
+        await loadAndPlay(targetIndex);
+        if (token === switchToken) {
+          void deps.generationService.pregenUpcomingChapters(projectId, chapterId);
+        }
+      } else {
+        pendingReloadIndex = targetIndex;
+      }
+    },
+
     stop(): void {
+      playbackEpoch += 1;
+      switchToken += 1;
+      pendingReloadIndex = null;
       deps.audioPlayer.release();
       queue = [];
       setState({ status: 'idle', chapterId: null, segmentIndex: 0, segmentCount: 0, segmentStartOffset: null, queueOffsets: [], wordHighlight: null });

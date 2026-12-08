@@ -60,6 +60,8 @@ interface PlannedSegment {
 export interface StartGenerationCommand extends Command {
   projectId: string;
   chapterId: string;
+  /** 优先合成的起始段序号（音色热切换时从当前播放段开始，首段就绪即可续播） */
+  startOrdinal?: number;
 }
 
 export interface GenerationProgress {
@@ -97,8 +99,12 @@ export function createGenerationService(deps: GenerationDeps) {
   const pregenQueue: Array<{ projectId: string; chapterId: string }> = [];
   let pregenPumping = false;
   const jobActivityListeners = new Set<(event: GenerationJobActivity) => void>();
+  const segmentDoneListeners = new Set<(event: { jobId: string; ordinal: number; filePath: string }) => void>();
   const emitJobActivity = (event: GenerationJobActivity): void => {
     for (const listener of jobActivityListeners) listener(event);
+  };
+  const emitSegmentDone = (jobId: string, ordinal: number, filePath: string): void => {
+    for (const listener of segmentDoneListeners) listener({ jobId, ordinal, filePath });
   };
   const pumpPregen = async (): Promise<void> => {
     if (pregenPumping) return;
@@ -223,19 +229,24 @@ export function createGenerationService(deps: GenerationDeps) {
     return { plan, voicePlanJson };
   }
 
-  async function runJobSegments(jobId: string): Promise<void> {
+  async function runJobSegments(jobId: string, startOrdinal = 0): Promise<void> {
     const job = await deps.generationStore.getJob(jobId);
     if (!job) return;
     const segments = await deps.generationStore.listSegments(jobId);
     await deps.generationStore.updateJob(jobId, { status: 'running' });
 
+    const pivot = Math.min(Math.max(startOrdinal, 0), segments.length);
+    const orderedSegments =
+      pivot > 0 ? [...segments.slice(pivot), ...segments.slice(0, pivot)] : segments;
+
     let progress = job.progress;
     const cancelMessage = () =>
       `已取消：完成 ${progress}/${job.totalSegments} 段，已完成段保留，可重试续跑`;
-    for (const segment of segments) {
+    for (const segment of orderedSegments) {
       if (segment.status === 'done') continue;
       if (cancelledJobs.has(jobId)) {
         await deps.generationStore.updateJob(jobId, { status: 'failed', error: cancelMessage() });
+        emitJobActivity({ chapterId: job.chapterId, jobId, status: 'failed' });
         return;
       }
       await deps.generationStore.updateSegment(segment.id, { status: 'generating', error: null });
@@ -272,6 +283,7 @@ export function createGenerationService(deps: GenerationDeps) {
           }
         }
         await deps.generationStore.updateSegment(segment.id, { status: 'done', filePath, error: null });
+        emitSegmentDone(jobId, segment.ordinal, filePath);
         if (!cancelledNow) {
           await deps.requestLogRepository.log('tts', true, segment.textHash.slice(0, 16));
         }
@@ -279,6 +291,7 @@ export function createGenerationService(deps: GenerationDeps) {
         await deps.generationStore.updateJob(jobId, { progress });
         if (cancelledNow) {
           await deps.generationStore.updateJob(jobId, { status: 'failed', error: cancelMessage() });
+          emitJobActivity({ chapterId: job.chapterId, jobId, status: 'failed' });
           return;
         }
       } catch (error) {
@@ -289,10 +302,12 @@ export function createGenerationService(deps: GenerationDeps) {
           status: 'failed',
           error: `第 ${segment.ordinal + 1} 段合成失败：${message}（已完成 ${progress}/${job.totalSegments} 段已保留，重试只补缺失段）`,
         });
+        emitJobActivity({ chapterId: job.chapterId, jobId, status: 'failed' });
         return;
       }
     }
     await deps.generationStore.updateJob(jobId, { status: 'done', error: null });
+    emitJobActivity({ chapterId: job.chapterId, jobId, status: 'done' });
   }
 
   /**
@@ -311,6 +326,26 @@ export function createGenerationService(deps: GenerationDeps) {
     });
   }
 
+  async function prepareChapterPlan(projectId: string, chapterId: string) {
+    const loaded = await loadChapterText(projectId, chapterId);
+    if (!loaded) return null;
+    const { chapterText } = loaded;
+    const binding = await resolveNarratorBinding(projectId);
+    const voiceId = binding.voiceId;
+    const providerParamsJson = binding.providerParamsJson || '{}';
+    const { plan, voicePlanJson } = await planChapterSegments(projectId, chapterId, chapterText, binding);
+    const inputHash = computeJobInputHash({
+      chapterTextSha256: sha256Text(chapterText),
+      bindingRevision: binding.revision,
+      voiceId,
+      provider: PROVIDER,
+      providerParamsJson,
+      audioFormat: EDGE_AUDIO_FORMAT,
+      voicePlanJson,
+    });
+    return { chapterText, binding, voiceId, providerParamsJson, plan, inputHash };
+  }
+
   const api = {
     /**
      * 发起整章生成：前置检查 → input_hash 幂等 → 建任务与段 → 后台跑段循环。
@@ -327,27 +362,17 @@ export function createGenerationService(deps: GenerationDeps) {
           return errError('chapterTooLarge', { size: String(chapterText.length) });
         }
 
-        const binding = await resolveNarratorBinding(command.projectId);
+        const activeJob = await deps.generationStore.getActiveJobByChapter(command.projectId, command.chapterId);
         const guardError = assertJobStartable({
           chapterExists: true,
           hasVoiceBinding: true,
-          activeJobExists: (await deps.generationStore.getActiveJobByChapter(command.projectId, command.chapterId)) !== null,
+          activeJobExists: activeJob !== null && !cancelledJobs.has(activeJob.id),
         });
         if (guardError) return err('busy' as const, guardError);
 
-        const voiceId = binding.voiceId;
-        const providerParamsJson = binding.providerParamsJson || '{}';
-        const { plan, voicePlanJson } = await planChapterSegments(command.projectId, command.chapterId, chapterText, binding);
-
-        const input = {
-          chapterTextSha256: sha256Text(chapterText),
-          bindingRevision: binding.revision,
-          voiceId,
-          provider: PROVIDER,
-          providerParamsJson,
-          audioFormat: EDGE_AUDIO_FORMAT,
-        };
-        const inputHash = computeJobInputHash({ ...input, voicePlanJson });
+        const prepared = await prepareChapterPlan(command.projectId, command.chapterId);
+        if (!prepared) return errError('chapterOrSourceMissing');
+        const { binding, voiceId, plan, inputHash } = prepared;
 
         // input_hash 幂等：同输入的已完成任务直接复用，不重新请求
         const existing = await deps.generationStore.findByInputHash(command.projectId, inputHash);
@@ -398,8 +423,78 @@ export function createGenerationService(deps: GenerationDeps) {
           updatedAt: now,
         };
         await deps.generationStore.createJob(job, segments);
-        void runJobSegments(jobId);
+        void runJobSegments(jobId, command.startOrdinal ?? 0);
         return ok({ jobId, totalSegments: plan.length, reusedSegments });
+      });
+    },
+
+    /** 计算章节在当前生效绑定下的输入哈希（供播放与预生成校验音色一致性） */
+    async resolveChapterInputHash(projectId: string, chapterId: string): Promise<string | null> {
+      const prepared = await prepareChapterPlan(projectId, chapterId);
+      return prepared ? prepared.inputHash : null;
+    },
+
+    /** 取消项目下待跑与进行中的生成/预生成任务（音色切换时立即让位给新音色） */
+    async cancelProjectActiveJobs(projectId: string): Promise<void> {
+      for (let i = pregenQueue.length - 1; i >= 0; i--) {
+        if (pregenQueue[i].projectId === projectId) pregenQueue.splice(i, 1);
+      }
+      const chapters = await deps.libraryRepository.listChapters(projectId);
+      for (const chapter of chapters) {
+        const active = await deps.generationStore.getActiveJobByChapter(projectId, chapter.id);
+        if (active) {
+          cancelledJobs.add(active.id);
+          await deps.generationStore.updateJob(active.id, { status: 'failed', error: '音色已切换，任务已取消' });
+        }
+      }
+    },
+
+    /** 等待指定任务某段就绪（音色热切换或边生成边播时使用） */
+    async waitForSegmentReady(jobId: string, ordinal: number, timeoutMs = 30000): Promise<string | null> {
+      const checkExisting = async (): Promise<{ path: string | null; terminal: boolean }> => {
+        const job = await deps.generationStore.getJob(jobId);
+        if (!job) return { path: null, terminal: true };
+        const segments = await deps.generationStore.listSegments(jobId);
+        const target = segments.find((s) => s.ordinal === ordinal);
+        if (target?.status === 'done' && target.filePath) return { path: target.filePath, terminal: true };
+        if (target?.status === 'failed' || job.status === 'failed' || job.status === 'done') {
+          return { path: null, terminal: true };
+        }
+        return { path: null, terminal: false };
+      };
+
+      const initial = await checkExisting();
+      if (initial.terminal) return initial.path;
+
+      return new Promise<string | null>((resolve) => {
+        let settled = false;
+        const finish = (path: string | null) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          unsubSegment();
+          unsubJob();
+          resolve(path);
+        };
+        const unsubSegment = (() => {
+          const listener = (event: { jobId: string; ordinal: number; filePath: string }) => {
+            if (event.jobId === jobId && event.ordinal === ordinal) finish(event.filePath);
+          };
+          segmentDoneListeners.add(listener);
+          return () => segmentDoneListeners.delete(listener);
+        })();
+        const unsubJob = (() => {
+          const listener = (event: GenerationJobActivity) => {
+            if (event.jobId === jobId && (event.status === 'done' || event.status === 'failed')) {
+              void checkExisting().then((res) => finish(res.path));
+            }
+          };
+          jobActivityListeners.add(listener);
+          return () => jobActivityListeners.delete(listener);
+        })();
+        const timer = setTimeout(() => {
+          void checkExisting().then((res) => finish(res.path));
+        }, timeoutMs);
       });
     },
 
@@ -416,8 +511,17 @@ export function createGenerationService(deps: GenerationDeps) {
         const chapters = await deps.libraryRepository.listChapters(projectId);
         const index = chapters.findIndex((c) => c.id === currentChapterId);
         for (const next of chapters.slice(index + 1, index + 1 + PREGEN_DEPTH)) {
+          const currentHash = await api.resolveChapterInputHash(projectId, next.id);
           const jobs = await deps.generationStore.listJobsByChapter(projectId, next.id);
-          if (jobs.some((j) => j.status === 'done' || j.status === 'running' || j.status === 'pending')) continue;
+          if (
+            jobs.some(
+              (j) =>
+                (currentHash === null || j.inputHash === currentHash) &&
+                (j.status === 'done' || j.status === 'running' || j.status === 'pending'),
+            )
+          ) {
+            continue;
+          }
           if (pregenQueue.some((q) => q.chapterId === next.id)) continue;
           pregenQueue.push({ projectId, chapterId: next.id });
         }

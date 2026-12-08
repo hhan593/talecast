@@ -92,7 +92,7 @@ async function setupWithGeneratedChapter(audioPlayerOverride?: FakeAudioPlayer) 
     readingStateRepository: readingStates,
     generationService: generation,
   });
-  return { projects, library, files, generationStore, readingStates, chapters, started, audioPlayer, playback, generation };
+  return { projects, library, files, bindings, generationStore, readingStates, chapters, started, audioPlayer, playback, generation };
 }
 
 describe('P3 播放服务', () => {
@@ -382,5 +382,65 @@ describe('issue #28/#37 渐弱竞态与状态清理', () => {
       expect(s.playback.getState().sleepMode).toBeNull();
       expect(s.playback.getState().sleepDeadline).toBeNull();
     });
+  });
+
+  it('播放中切换音色：从当前段优先合成并热切换续播新音色', async () => {
+    const s = await setupWithGeneratedChapter();
+    const played = await s.playback.playChapter('p1', s.chapters[0].id, 1);
+    expect(played.ok).toBe(true);
+    expect(s.playback.getState().segmentIndex).toBe(1);
+    const loadedBefore = s.audioPlayer.loaded.length;
+
+    await s.bindings.upsert({
+      projectId: 'p1',
+      targetType: 'narrator',
+      targetId: null,
+      voiceId: 'zh-CN-YunxiNeural',
+      providerParamsJson: '{}',
+    });
+    await s.playback.handleBindingsChanged('p1');
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    expect(s.audioPlayer.pauses).toBeGreaterThanOrEqual(1);
+    expect(s.playback.getState().status).toBe('playing');
+    expect(s.playback.getState().segmentIndex).toBe(1);
+    expect(s.audioPlayer.loaded.length).toBeGreaterThan(loadedBefore);
+
+    const jobs = await s.generationStore.listJobsByChapter('p1', s.chapters[0].id);
+    const yunxiJob = jobs.find((j) => j.voiceId === 'zh-CN-YunxiNeural');
+    expect(yunxiJob).toBeDefined();
+    const yunxiSegments = await s.generationStore.listSegments(yunxiJob!.id);
+    expect(s.audioPlayer.loaded.at(-1)).toBe(yunxiSegments[1].filePath);
+  });
+
+  it('切换音色后未生成章节不回退播旧音色，且预生成不被旧任务阻塞', async () => {
+    const s = await setupWithGeneratedChapter();
+    // 先用旧音色生成第二章
+    await s.generation.startGeneration({ commandId: 'c-gen-ch2-old', projectId: 'p1', chapterId: s.chapters[1].id });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    // 切换到新音色（未播放态）
+    await s.bindings.upsert({
+      projectId: 'p1',
+      targetType: 'narrator',
+      targetId: null,
+      voiceId: 'zh-CN-YunxiNeural',
+      providerParamsJson: '{}',
+    });
+    await s.playback.handleBindingsChanged('p1');
+
+    // 直接播第二章：不得静默播旧音色
+    const playOld = await s.playback.playChapter('p1', s.chapters[1].id);
+    expect(playOld.ok).toBe(false);
+    if (!playOld.ok) {
+      expect(playOld.error.code).toBe('invalid');
+      expect(playOld.error.message).toContain('生成');
+    }
+
+    // 触发预生成：应为新音色入队第二章，不被旧 done 任务挡住
+    await s.generation.pregenUpcomingChapters('p1', s.chapters[0].id);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    const jobsCh2 = await s.generationStore.listJobsByChapter('p1', s.chapters[1].id);
+    expect(jobsCh2.some((j) => j.voiceId === 'zh-CN-YunxiNeural')).toBe(true);
   });
 });

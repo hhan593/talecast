@@ -18,6 +18,8 @@ export interface BindingDeps {
   /** 可选（issue 用户实报「换音色后声音没变」）：绑定写入成功即清该书「已生成」状态点键，
    * 目录行全部退回待生成态，引导用户重新生成——否则旧行仍显示已生成，用户直接听旧音色音频。 */
   settingsRepository?: SettingsRepository;
+  /** 可选：绑定变更后通知播放/生成层热切换（取消旧预生成、在播时从当前段切新音色续播） */
+  onBindingsChanged?: (projectId: string) => void | Promise<void>;
 }
 
 export interface BindVoiceCommand extends Omit<Command, 'expectedRevision'> {
@@ -54,6 +56,7 @@ export function createBindingsService(deps: BindingDeps) {
           // 状态点键，目录行退回待生成态引导重新生成（用户实报「切换之后声音没有变」：
           // 旧行仍显示已生成 + 预生成窗口铺满旧音色章节，用户直接听自然觉得没变）
           await deps.settingsRepository?.set(`audio-done:${command.projectId}`, '{}');
+          void deps.onBindingsChanged?.(command.projectId);
           await deps.receiptStore.put({
             commandId: command.commandId,
             result: ok(binding),

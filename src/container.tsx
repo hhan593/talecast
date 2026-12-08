@@ -111,6 +111,16 @@ const generationService = createGenerationService({
   settingsRepository: adapters.settingsRepository,
 });
 
+const playbackService = createPlaybackService({
+  audioPlayer,
+  audioFileStore: sandboxAudioFileStore,
+  generationStore: adapters.generationStore,
+  libraryQuery,
+  settingsRepository: adapters.settingsRepository,
+  readingStateRepository: adapters.readingStateRepository,
+  generationService,
+});
+
 const services = {
   projects: createProjectsService({
     projectRepository: adapters.projectRepository,
@@ -170,6 +180,7 @@ const services = {
     characterRepository: adapters.characterRepository,
     receiptStore: adapters.receiptStore,
     settingsRepository: adapters.settingsRepository,
+    onBindingsChanged: (projectId) => playbackService.handleBindingsChanged(projectId),
   }),
   generation: generationService,
   export: createExportService({
@@ -183,15 +194,7 @@ const services = {
     keyStore: secureStoreKeyStore,
     requestLogRepository: adapters.requestLogRepository,
   }),
-  playback: createPlaybackService({
-    audioPlayer,
-    audioFileStore: sandboxAudioFileStore,
-    generationStore: adapters.generationStore,
-    libraryQuery,
-    settingsRepository: adapters.settingsRepository,
-    readingStateRepository: adapters.readingStateRepository,
-    generationService,
-  }),
+  playback: playbackService,
   assistant: createAssistantService({
     assistantRepository: adapters.assistantRepository,
     llmGateway,
