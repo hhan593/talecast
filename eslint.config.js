@@ -8,6 +8,16 @@ module.exports = defineConfig([
     ignores: ['dist/*'],
   },
   {
+    files: ['src/**/*.ts', 'src/**/*.tsx'],
+    rules: {
+      // B7：err() 的 message 必须是错误码表解析出的文案，禁止直接写中文
+      'no-restricted-syntax': ['error', {
+        selector: 'CallExpression[callee.name="err"] > Literal[value=/[\\u4e00-\\u9fa5]/]',
+        message: 'err() 文案必须走 ERRORS 表（errError），不要直接写中文字符串',
+      }],
+    },
+  },
+  {
     // eslint-plugin-react-hooks v7 内置的 React Compiler 语义规则（refs / set-state-in-effect /
     // purity 等）在 RN 惯用模式下大量误报：useRef(new Animated.Value).current 惰性初始化、
     // ref 回调桥赋值、onScroll listener 读 ref 等均为 RN 社区标准写法。

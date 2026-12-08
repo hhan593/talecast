@@ -1,0 +1,38 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+/**
+ * B8 接线守卫：A1（导出传 jobId）与 B1（未注入 settingsRepository）都是
+ * 「类型都是 string / 可选依赖」放行、运行时才炸的接线错误。这里把关键装配
+ * 断言编码成测试，避免修一处坏另一处。
+ */
+const root = join(__dirname, '..');
+const readSource = (path: string) => readFile(join(root, path), 'utf-8');
+
+describe('组合根与 UI 接线守卫（B8）', () => {
+  it('组合根给生成服务注入 settingsRepository', async () => {
+    const source = await readSource('src/container.tsx');
+    expect(source).toMatch(
+      /const generationService = createGenerationService\(\{[\s\S]*?settingsRepository: adapters\.settingsRepository/,
+    );
+  });
+
+  it('组合根给播放服务注入 projectRepository（锁屏书名）', async () => {
+    const source = await readSource('src/container.tsx');
+    expect(source).toMatch(
+      /const playbackService = createPlaybackService\(\{[\s\S]*?projectRepository: adapters\.projectRepository/,
+    );
+  });
+
+  it('书架导出传 chapterId 而不是 jobId（A1）', async () => {
+    const source = await readSource('app/project/[id]/index.tsx');
+    expect(source).toContain('generation.exportChapter(generation.progress!.chapterId)');
+    expect(source).not.toMatch(/exportChapter\([^)]*job\.id/);
+  });
+
+  it('播放导出按章节 id 选当前音色任务（A1）', async () => {
+    const source = await readSource('src/services/export.ts');
+    expect(source).toContain('listJobsByChapter(projectId, chapterId)');
+  });
+});
