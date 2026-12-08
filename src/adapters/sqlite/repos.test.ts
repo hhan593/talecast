@@ -5,6 +5,7 @@ import { LATEST_SCHEMA_VERSION, migrateDatabase, type TalecastDatabase } from '.
 import { SqliteAnnotationRepository } from './repos/annotations';
 import { SqliteBindingRepository } from './repos/bindings';
 import { SqliteBookmarkRepository } from './repos/bookmarks';
+import { SqliteProjectRepository } from './repos/projects';
 import { SqliteReadingStateRepository } from './repos/reading-state';
 
 /**
@@ -82,6 +83,16 @@ describe('SQLite 适配器（issue #80：真实 SQL 测试）', () => {
     const db = wrap(makeRawDb());
     db.execSync('PRAGMA user_version = 9999');
     expect(() => migrateDatabase(db)).toThrow(/高于本应用支持的最高版本/);
+  });
+
+  it('迁移 v9：generation_segments 带书级偏移列（A13）', () => {
+    const db = wrap(makeRawDb());
+    migrateDatabase(db);
+    const columns = db
+      .getAllSync<{ name: string }>('PRAGMA table_info(generation_segments)')
+      .map((c) => c.name);
+    expect(columns).toContain('start_offset');
+    expect(columns).toContain('end_offset');
   });
 
   describe('reading_state（v0.19.1 NOT NULL 事故的回归锚点）', () => {
@@ -199,6 +210,32 @@ describe('SQLite 适配器（issue #80：真实 SQL 测试）', () => {
       const second = await bindings.upsert({ ...base, voiceId: 'v-Yunyang' });
       expect(second.voiceId).toBe('v-Yunyang');
       expect(second.revision).toBe(2);
+    });
+  });
+
+  describe('项目删除级联（B2）', () => {
+    it('清理书签、标注与项目相关设置键，不留下孤儿数据', async () => {
+      const db = makeMigratedDb();
+      db.runSync(
+        `INSERT INTO bookmarks (id, project_id, chapter_id, char_offset, excerpt, created_at)
+         VALUES ('b1', 'p1', 'ch-1', 33, '摘录', 1)`,
+      );
+      db.runSync(
+        `INSERT INTO annotations (id, project_id, chapter_id, start_offset, end_offset, kind, note, created_at, updated_at)
+         VALUES ('a1', 'p1', 'ch-1', 10, 20, 'underline', '笔记', 1, 1)`,
+      );
+      for (const key of ['audio-done:p1', 'cover:p1', 'speaker-attribution:p1:ch-1']) {
+        db.runSync('INSERT INTO settings (key, value) VALUES (?, ?)', key, '{}');
+      }
+
+      await new SqliteProjectRepository(db).delete('p1');
+
+      const count = (sql: string, ...params: (string | number)[]) =>
+        db.getFirstSync<{ n: number }>(sql, ...params)?.n;
+      expect(count('SELECT COUNT(*) AS n FROM bookmarks WHERE project_id = ?', 'p1')).toBe(0);
+      expect(count('SELECT COUNT(*) AS n FROM annotations WHERE project_id = ?', 'p1')).toBe(0);
+      expect(count("SELECT COUNT(*) AS n FROM settings WHERE key LIKE 'audio-done:p1' OR key LIKE 'cover:p1' OR key LIKE 'speaker-attribution:p1:%'")).toBe(0);
+      expect(count('SELECT COUNT(*) AS n FROM projects')).toBe(0);
     });
   });
 });

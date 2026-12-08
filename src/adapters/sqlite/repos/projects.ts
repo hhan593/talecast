@@ -81,6 +81,7 @@ export class SqliteProjectRepository implements ProjectRepository {
   /**
    * 级联删除。command_receipts 一并清理：回执 result_json 含业务数据快照，
    * 与"已删书籍的数据不留本地"的隐私口径一致（docs/plan.md P4）；
+   * 书签/标注与 audio-done/cover/speaker-attribution 项目前缀设置键一并清理；
    * 清理后重放旧命令得到 not_found，属可接受语义。沙盒文件按内容寻址共享，不在此删除。
    */
   async delete(projectId: string): Promise<void> {
@@ -100,6 +101,11 @@ export class SqliteProjectRepository implements ProjectRepository {
       );
       this.db.runSync('DELETE FROM assistant_sessions WHERE project_id = ?', projectId);
       this.db.runSync('DELETE FROM reading_state WHERE project_id = ?', projectId);
+      this.db.runSync('DELETE FROM bookmarks WHERE project_id = ?', projectId);
+      this.db.runSync('DELETE FROM annotations WHERE project_id = ?', projectId);
+      this.db.runSync('DELETE FROM settings WHERE key = ?', `audio-done:${projectId}`);
+      this.db.runSync('DELETE FROM settings WHERE key = ?', `cover:${projectId}`);
+      this.db.runSync('DELETE FROM settings WHERE key LIKE ?', `speaker-attribution:${projectId}:%`);
       this.db.runSync('DELETE FROM chapter_edits WHERE project_id = ?', projectId);
       this.db.runSync('DELETE FROM split_proposals WHERE project_id = ?', projectId);
       this.db.runSync('DELETE FROM bindings WHERE project_id = ?', projectId);
