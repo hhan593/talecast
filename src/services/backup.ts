@@ -33,6 +33,8 @@ export interface BackupData {
   exportedAt: string;
   projects: { id: string; title: string; revision: number }[];
   bookmarks: {
+    /** v0.22.2 起导出带回 id：旧备份缺省，导入时按项目/章节/偏移确定性重建 */
+    id: string;
     projectId: string;
     chapterId: string;
     charOffset: number;
@@ -80,6 +82,7 @@ export function createBackupService(deps: BackupDeps) {
           exportedAt: new Date().toISOString(),
           projects: projects.map((p) => ({ id: p.id, title: p.title, revision: p.revision })),
           bookmarks: bookmarks.map((b) => ({
+            id: b.id,
             projectId: b.projectId,
             chapterId: b.chapterId,
             charOffset: b.charOffset,
@@ -167,7 +170,6 @@ export function createBackupService(deps: BackupDeps) {
             chapterId?: string;
           };
           if (
-            typeof b.id !== 'string' ||
             typeof b.projectId !== 'string' ||
             typeof b.chapterId !== 'string' ||
             typeof b.charOffset !== 'number' ||
@@ -177,8 +179,12 @@ export function createBackupService(deps: BackupDeps) {
           }
           const chapters = await deps.libraryRepository.listChapters(b.projectId);
           if (!chapters.some((c) => c.id === b.chapterId)) continue;
+          const id =
+            typeof b.id === 'string' && b.id.length > 0
+              ? b.id
+              : `bk-${b.projectId}-${b.chapterId}-${b.charOffset}`;
           const result = await deps.bookmarkRepository.add({
-            id: b.id,
+            id,
             projectId: b.projectId,
             chapterId: b.chapterId,
             charOffset: b.charOffset,
@@ -223,7 +229,7 @@ export function createBackupService(deps: BackupDeps) {
             chapterId: a.chapterId,
             startOffset: a.startOffset,
             endOffset: a.endOffset,
-            kind: a.kind === 'underline' ? 'underline' : 'underline',
+            kind: a.kind ?? 'underline',
             note: typeof a.note === 'string' ? a.note : '',
             createdAt: typeof a.createdAt === 'number' ? a.createdAt : Date.now(),
             updatedAt: typeof a.updatedAt === 'number' ? a.updatedAt : Date.now(),

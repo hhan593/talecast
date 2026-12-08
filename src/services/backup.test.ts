@@ -146,7 +146,7 @@ describe('v0.20.3 备份补标注与书签回填（issue #79）', () => {
     if (!result.ok) return;
     expect(result.value.annotations).toEqual([annotation()]);
     expect(result.value.bookmarks).toEqual([
-      { projectId: 'p1', chapterId: 'ch-p1-0-0', charOffset: 33, excerpt: '摘录', createdAt: 55 },
+      { id: 'b1', projectId: 'p1', chapterId: 'ch-p1-0-0', charOffset: 33, excerpt: '摘录', createdAt: 55 },
     ]);
   });
 
@@ -224,6 +224,45 @@ describe('v0.20.3 备份补标注与书签回填（issue #79）', () => {
     expect(first.value.restoredBookmarks).toBe(1);
     expect(second.value.restoredBookmarks).toBe(0);
     expect((await s.bookmarks.list('p1')).length).toBe(1);
+  });
+
+  it('导出 → 导入：书签带 id 往返恢复', async () => {
+    const source = setup();
+    await source.bookmarks.add({
+      id: 'b-rt',
+      projectId: 'p1',
+      chapterId: 'ch-p1-0-0',
+      charOffset: 33,
+      excerpt: '摘录',
+      createdAt: 55,
+    });
+    const exported = await source.service.exportBackup();
+    expect(exported.ok).toBe(true);
+    if (!exported.ok) return;
+    expect(exported.value.bookmarks[0]?.id).toBe('b-rt');
+
+    const target = setup();
+    const imported = await target.service.importBackup(new TextEncoder().encode(JSON.stringify(exported.value)));
+    expect(imported.ok).toBe(true);
+    if (!imported.ok) return;
+    expect(imported.value.restoredBookmarks).toBe(1);
+    expect((await target.bookmarks.list('p1'))[0]?.id).toBe('b-rt');
+  });
+
+  it('旧备份书签无 id 时按项目/章节/偏移确定性重建', async () => {
+    const s = setup();
+    const bytes = new TextEncoder().encode(
+      JSON.stringify({
+        version: 1,
+        settings: {},
+        bookmarks: [{ projectId: 'p1', chapterId: 'ch-p1-0-0', charOffset: 33, excerpt: '摘录', createdAt: 55 }],
+      }),
+    );
+    const result = await s.service.importBackup(bytes);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.restoredBookmarks).toBe(1);
+    expect((await s.bookmarks.list('p1'))[0]?.id).toBe('bk-p1-ch-p1-0-0-33');
   });
 
   it('旧版本备份（无 annotations/bookmarks 字段）照常恢复设置', async () => {
