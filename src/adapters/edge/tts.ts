@@ -103,10 +103,10 @@ export class EdgeTtsGateway implements TtsGateway {
     }
     if (!response.ok) {
       throw new Error(
-        `音色列表拉取失败：HTTP ${response.status}` +
+        `语音服务连接失败：HTTP ${response.status}` +
           (response.status === 401 || response.status === 403
-            ? "（请检查手机系统时间是否准确）"
-            : "（网络受限或服务协议变更）"),
+            ? "（请检查手机系统时间；若仍失败，多为服务方协议变更，不是本书的问题）"
+            : "（网络受限或服务方协议变更，不是本书的问题；请升级 App 后重试）"),
       );
     }
     const data = (await response.json()) as EdgeVoiceJson[];
