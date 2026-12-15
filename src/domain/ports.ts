@@ -200,6 +200,8 @@ export interface GenerationStore {
   updateJob(id: string, patch: Partial<Pick<GenerationJobRecord, 'status' | 'progress' | 'error'>>): Promise<void>;
   listSegments(jobId: string): Promise<GenerationSegmentRecord[]>;
   updateSegment(id: string, patch: Partial<Pick<GenerationSegmentRecord, 'status' | 'filePath' | 'error' | 'startOffset' | 'endOffset'>>): Promise<void>;
+  /** 所有仍被任务段引用的 text_hash（删书后回收孤儿音频用） */
+  listReferencedTextHashes(): Promise<string[]>;
   /** 应用启动恢复：运行中任务标记为失败（可重试，已完成段保留） */
   markInterruptedJobsFailed(): Promise<number>;
 }
@@ -245,6 +247,8 @@ export interface AudioFileStore {
   writeText?(path: string, content: string): Promise<void>;
   /** 伴生文本读取（v0.13.0） */
   readText?(path: string): Promise<string>;
+  /** 清理不再被任何任务段引用的音频及伴生文本，返回删除文件数 */
+  pruneUnreferenced(referencedHashes: ReadonlySet<string>): Promise<number>;
 }
 
 export interface AudioPlayer {

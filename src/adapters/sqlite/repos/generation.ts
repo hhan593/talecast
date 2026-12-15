@@ -181,6 +181,13 @@ export class SqliteGenerationStore implements GenerationStore {
     return rows.map(toSegment);
   }
 
+  async listReferencedTextHashes(): Promise<string[]> {
+    const rows = this.db.getAllSync<{ text_hash: string }>(
+      'SELECT DISTINCT text_hash FROM generation_segments',
+    );
+    return rows.map((row) => row.text_hash);
+  }
+
   async updateSegment(
     id: string,
     patch: Partial<Pick<GenerationSegmentRecord, 'status' | 'filePath' | 'error' | 'startOffset' | 'endOffset'>>,

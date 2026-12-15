@@ -5,6 +5,7 @@ import { LATEST_SCHEMA_VERSION, migrateDatabase, type TalecastDatabase } from '.
 import { SqliteAnnotationRepository } from './repos/annotations';
 import { SqliteBindingRepository } from './repos/bindings';
 import { SqliteBookmarkRepository } from './repos/bookmarks';
+import { SqliteGenerationStore } from './repos/generation';
 import { SqliteProjectRepository } from './repos/projects';
 import { SqliteReadingStateRepository } from './repos/reading-state';
 
@@ -236,6 +237,32 @@ describe('SQLite 适配器（issue #80：真实 SQL 测试）', () => {
       expect(count('SELECT COUNT(*) AS n FROM annotations WHERE project_id = ?', 'p1')).toBe(0);
       expect(count("SELECT COUNT(*) AS n FROM settings WHERE key LIKE 'audio-done:p1' OR key LIKE 'cover:p1' OR key LIKE 'speaker-attribution:p1:%'")).toBe(0);
       expect(count('SELECT COUNT(*) AS n FROM projects')).toBe(0);
+    });
+  });
+
+  describe('孤儿音频回收引用查询', () => {
+    it('listReferencedTextHashes 去重返回仍被任务段引用的哈希', async () => {
+      const db = makeMigratedDb();
+      db.runSync(
+        `INSERT INTO generation_jobs (id, project_id, chapter_id, status, provider, input_hash, voice_id, binding_revision, total_segments, progress, error, created_at, updated_at)
+         VALUES ('j1', 'p1', 'ch-1', 'done', 'edge', 'ih1', 'v1', 1, 3, 0, NULL, 1, 1)`,
+      );
+      for (const [id, ordinal, hash] of [
+        ['s1', 0, 'hash-a'],
+        ['s2', 1, 'hash-b'],
+        ['s3', 2, 'hash-a'],
+      ] as const) {
+        db.runSync(
+          `INSERT INTO generation_segments (id, job_id, ordinal, text, text_hash, status, updated_at)
+           VALUES (?, 'j1', ?, '文本', ?, 'done', 1)`,
+          id,
+          ordinal,
+          hash,
+        );
+      }
+
+      const hashes = await new SqliteGenerationStore(db).listReferencedTextHashes();
+      expect(hashes.sort()).toEqual(['hash-a', 'hash-b']);
     });
   });
 });

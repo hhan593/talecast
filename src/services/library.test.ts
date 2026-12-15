@@ -448,6 +448,44 @@ describe('工程删除服务', () => {
     expect(removed).toEqual(['p1']);
   });
 
+  it('删除工程后按剩余任务段引用回收孤儿音频', async () => {
+    let pruned: ReadonlySet<string> | null = null;
+    const books = createProjectsService({
+      projectRepository: new FakeProjectRepository([
+        { id: 'p1', title: '示例', description: '', tags: [], revision: 0, createdAt: 1, updatedAt: 1 },
+      ]),
+      receiptStore: new FakeReceiptStore(),
+      audioGc: {
+        listReferencedHashes: async () => ['hash-keep', 'hash-other'],
+        pruneUnreferenced: async (referenced) => {
+          pruned = referenced;
+          return 2;
+        },
+      },
+    });
+    const result = await books.deleteProject({ projectId: 'p1' });
+    expect(result.ok).toBe(true);
+    expect(pruned).not.toBeNull();
+    expect([...pruned!].sort()).toEqual(['hash-keep', 'hash-other']);
+  });
+
+  it('音频 GC 失败不影响删除工程结果', async () => {
+    const books = createProjectsService({
+      projectRepository: new FakeProjectRepository([
+        { id: 'p1', title: '示例', description: '', tags: [], revision: 0, createdAt: 1, updatedAt: 1 },
+      ]),
+      receiptStore: new FakeReceiptStore(),
+      audioGc: {
+        listReferencedHashes: async () => {
+          throw new Error('sqlite busy');
+        },
+        pruneUnreferenced: async () => 0,
+      },
+    });
+    const result = await books.deleteProject({ projectId: 'p1' });
+    expect(result.ok).toBe(true);
+  });
+
   it('删除工程后工程不可再取，重复删除返回 not_found', async () => {
     const s = setup();
     const first = await s.projectsService.deleteProject({ projectId: 'p1' });

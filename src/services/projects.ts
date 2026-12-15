@@ -15,6 +15,11 @@ export interface ProjectsServiceDeps {
   coverStore?: {
     remove(projectId: string): Promise<void>;
   };
+  /** 删除书籍后回收不再被任何任务段引用的内容寻址音频（可选：Web/测试不注入） */
+  audioGc?: {
+    listReferencedHashes(): Promise<string[]>;
+    pruneUnreferenced(referencedHashes: ReadonlySet<string>): Promise<number>;
+  };
 }
 
 export interface CreateProjectCommand extends Command {
@@ -81,6 +86,14 @@ export function createProjectsService(deps: ProjectsServiceDeps) {
         await deps.projectRepository.delete(command.projectId);
         // 数据库删除已提交；文件清理失败不回滚（避免留下删不掉的书），下次启动可再扫
         await deps.coverStore?.remove(command.projectId).catch(() => undefined);
+        if (deps.audioGc) {
+          try {
+            const referenced = await deps.audioGc.listReferencedHashes();
+            await deps.audioGc.pruneUnreferenced(new Set(referenced));
+          } catch {
+            // 音频 GC 是尽力而为：失败不影响删书结果，孤儿文件可在后续删除时再回收
+          }
+        }
         return ok(null);
       } catch (error) {
         return err('storage', `删除书籍失败：${errorMessage(error)}`);
