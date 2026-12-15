@@ -658,7 +658,6 @@ export default function ProjectWorkbenchScreen() {
         }
         onCycleAutoScroll={cycleAutoScroll}
         onSeekSegment={(index) => void playback.seekToSegment(index)}
-        onPreviewSegment={(index) => void playback.seekToSegment(index)}
         onScrollTap={toggleAutoScrollPause}
         annotations={annotationRanges}
         wordHighlight={

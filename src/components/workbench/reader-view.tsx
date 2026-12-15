@@ -169,10 +169,8 @@ export interface ReaderViewProps {
   autoScrollStep: number;
   autoScrollSpeedLabel: string;
   onCycleAutoScroll(): void;
-  /** 播放段级滑条：拖动跨段跳转 */
+  /** 播放段级滑条：松手提交跨段跳转（拖动过程只更新预览，不反复加载音频） */
   onSeekSegment(index: number): void;
-  /** 拖动过程预览：即时定位（不等待松手） */
-  onPreviewSegment?(index: number): void;
   /** 滚动模式点击正文：滚屏运行时暂停/恢复 */
   onScrollTap(): void;
   /** 字体族：衬线/黑体/系统 */
@@ -666,6 +664,8 @@ export function ReaderView(props: ReaderViewProps) {
 
   // 章节拖动预览（拖动中显示目标章名，松手跳章）
   const [seekPreview, setSeekPreview] = useState<number | null>(null);
+  // 播放段拖动预览：拖动只改标签，松手才真正 seek（避免逐帧 load/play 竞态）
+  const [segmentPreview, setSegmentPreview] = useState<number | null>(null);
   // 旁白音色选择（issue #124）：从听书面板打开 VoicePickerSheet
   const [voicePickerOpen, setVoicePickerOpen] = useState(false);
   const percent =
@@ -1263,8 +1263,9 @@ export function ReaderView(props: ReaderViewProps) {
             trackColor={theme.mutedHex}
             fillColor={theme.textHex}
             thumbColor={theme.actionHex}
-            onPreview={(index) => props.onPreviewSegment?.(index)}
+            onPreview={(index) => setSegmentPreview(index)}
             onCommit={(index) => {
+              setSegmentPreview(null);
               if (index !== props.segmentIndex) {
                 hapticLight();
                 props.onSeekSegment(index);
@@ -1272,7 +1273,10 @@ export function ReaderView(props: ReaderViewProps) {
             }}
           />
           <Text className={`text-[10px] ${theme.muted}`}>
-            {t('reader.segmentBadge', { index: props.segmentIndex + 1, total: props.segmentCount })}
+            {t('reader.segmentBadge', {
+              index: (segmentPreview ?? props.segmentIndex) + 1,
+              total: props.segmentCount,
+            })}
           </Text>
         </View>
       ) : (

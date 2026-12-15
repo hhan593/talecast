@@ -374,10 +374,18 @@ export function createPlaybackService(deps: PlaybackDeps) {
     chapterId: string,
     startSegmentIndex = 0,
     startOffsetMs = 0,
+    startSegmentOrdinal?: number,
   ): Promise<Result<{ segmentCount: number }>> {
     const built = await buildQueue(projectId, chapterId, { allowRunningJob: true });
     if (!built.ok) return built;
-    const startIndex = Math.min(Math.max(startSegmentIndex, 0), queue.length - 1);
+    // 断点续听持久化的是段 ordinal；失败段被过滤后队列下标会与 ordinal 错位，按 ordinal 反查
+    const startIndex =
+      startSegmentOrdinal === undefined
+        ? Math.min(Math.max(startSegmentIndex, 0), queue.length - 1)
+        : Math.max(
+            0,
+            queue.findIndex((item) => item.ordinal === startSegmentOrdinal),
+          );
     setState({
       projectId,
       chapterId,

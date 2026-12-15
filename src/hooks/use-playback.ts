@@ -24,6 +24,17 @@ export function usePlayback(projectId: string) {
     [projectId, services],
   );
 
+  /** 断点续听：按持久化段 ordinal 起播（失败段过滤后队列下标会偏移） */
+  const playChapterFromOrdinal = useCallback(
+    async (chapterId: string, ordinal: number, offsetMs = 0) => {
+      const result = await services.playback.playChapter(projectId, chapterId, 0, offsetMs, ordinal);
+      if (!result.ok) setError(result.error.message);
+      else setError(null);
+      return result;
+    },
+    [projectId, services],
+  );
+
   const pause = useCallback(async () => services.playback.pause(), [services]);
   const resume = useCallback(async () => services.playback.resume(), [services]);
   const seekToSegment = useCallback(
@@ -54,5 +65,5 @@ export function usePlayback(projectId: string) {
   const cancelSleepTimer = useCallback(() => services.playback.cancelSleepTimer(), [services]);
   const clearError = useCallback(() => services.playback.clearError(), [services]);
 
-  return { state, error, playChapter, pause, resume, seekToSegment, stop, setRate, setSleepTimer, cancelSleepTimer, clearError };
+  return { state, error, playChapter, playChapterFromOrdinal, pause, resume, seekToSegment, stop, setRate, setSleepTimer, cancelSleepTimer, clearError };
 }
