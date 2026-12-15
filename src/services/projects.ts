@@ -29,6 +29,17 @@ export interface CreateProjectCommand extends Command {
 
 /** 命令 id 同时作为工程主键：重复提交直接返回旧结果，天然幂等（P0 简化，P1 引入显式 id 生成） */
 export function createProjectsService(deps: ProjectsServiceDeps) {
+  /** 孤儿音频 GC：删书后与启动恢复都能调用；失败静默返回 0，不影响主流程 */
+  async function pruneOrphanAudio(): Promise<number> {
+    if (!deps.audioGc) return 0;
+    try {
+      const referenced = await deps.audioGc.listReferencedHashes();
+      return await deps.audioGc.pruneUnreferenced(new Set(referenced));
+    } catch {
+      return 0;
+    }
+  }
+
   return {
     listProjects(): Promise<Project[]> {
       return deps.projectRepository.list();
@@ -78,7 +89,7 @@ export function createProjectsService(deps: ProjectsServiceDeps) {
       }
     },
 
-    /** 删除工程：级联清理全部工程数据（沙盒内容寻址文件共享保留，见 adapters/files.ts） */
+    /** 删除工程：级联清理工程数据，并按剩余任务段引用回收孤儿音频（见 adapters/files.ts） */
     async deleteProject(command: { projectId: string }): Promise<Result<null>> {
       try {
         const project = await deps.projectRepository.get(command.projectId);
@@ -86,19 +97,15 @@ export function createProjectsService(deps: ProjectsServiceDeps) {
         await deps.projectRepository.delete(command.projectId);
         // 数据库删除已提交；文件清理失败不回滚（避免留下删不掉的书），下次启动可再扫
         await deps.coverStore?.remove(command.projectId).catch(() => undefined);
-        if (deps.audioGc) {
-          try {
-            const referenced = await deps.audioGc.listReferencedHashes();
-            await deps.audioGc.pruneUnreferenced(new Set(referenced));
-          } catch {
-            // 音频 GC 是尽力而为：失败不影响删书结果，孤儿文件可在后续删除时再回收
-          }
-        }
+        await pruneOrphanAudio();
         return ok(null);
       } catch (error) {
         return err('storage', `删除书籍失败：${errorMessage(error)}`);
       }
     },
+
+    /** 启动恢复/维护：清理历史删书遗留的孤儿音频，返回删除文件数 */
+    pruneOrphanAudio,
 
   };
 }
