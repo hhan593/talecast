@@ -454,6 +454,40 @@ describe('v0.8.0 章节预生成', () => {
     }
   }, 20000);
 
+  it('串行泵靠任务终态事件推进：不再每 250ms 轮询 DB（A16）', async () => {
+    const sample = ['一', '二', '三']
+      .map((n, i) => `第${n}章 标题${i + 1}\n夜里落了细雨，屋檐下的灯忽明忽暗。`)
+      .join('\n');
+    const s = await setupWithImport(sample);
+    await bindNarrator(s);
+    const chapters = await s.library.listChapters('p1');
+    expect(chapters.length).toBe(3);
+
+    // 合成慢于轮询间隔：旧实现会在此期间反复查 DB，事件驱动只在启动与收尾各查一次
+    s.tts.synthDelayMs = 700;
+    const getJobCalls: string[] = [];
+    const originalGetJob = s.generationStore.getJob.bind(s.generationStore);
+    s.generationStore.getJob = async (id) => {
+      getJobCalls.push(id);
+      return originalGetJob(id);
+    };
+
+    await s.generation.pregenUpcomingChapters('p1', chapters[0].id);
+    const deadline = Date.now() + 10000;
+    let nextJobId: string | null = null;
+    while (Date.now() < deadline) {
+      const jobs = await s.generationStore.listJobsByChapter('p1', chapters[1].id);
+      if (jobs[0]?.status === 'done') {
+        nextJobId = jobs[0].id;
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(nextJobId).not.toBeNull();
+    // 启动读一次、收尾换一次终态；旧轮询在 700ms 合成里至少多查 3 次
+    expect(getJobCalls.filter((id) => id === nextJobId).length).toBeLessThanOrEqual(3);
+  }, 15000);
+
   it('预生成广播任务事件：running→done，且串行（issue #146）', async () => {
     const s = await setupWithImport(twelveChapterSample);
     await bindNarrator(s);
