@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { StyleSheet, View, type GestureResponderEvent } from 'react-native';
 
 /**
@@ -25,6 +25,7 @@ export function ReaderSlider(props: ReaderSliderProps) {
   const [width, setWidth] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [dragIndex, setDragIndex] = useState(0);
+  const committed = useRef(false);
 
   const clamp = useMemo(
     () => (x: number) => {
@@ -43,6 +44,7 @@ export function ReaderSlider(props: ReaderSliderProps) {
     onMoveShouldSetResponder: () => props.max > 0,
     onResponderGrant: (event: GestureResponderEvent) => {
       if (props.max <= 0) return;
+      committed.current = false;
       const index = indexFrom(event);
       setDragging(true);
       setDragIndex(index);
@@ -57,9 +59,18 @@ export function ReaderSlider(props: ReaderSliderProps) {
     onResponderRelease: (event: GestureResponderEvent) => {
       if (props.max <= 0) return;
       setDragging(false);
+      if (committed.current) return;
+      committed.current = true;
       props.onCommit(indexFrom(event));
     },
-    onResponderTerminate: () => setDragging(false),
+    // 手势被系统打断（来电/通知）时按最后预览位置提交，避免父级预览态卡住或跳转丢失
+    onResponderTerminate: () => {
+      if (props.max <= 0) return;
+      setDragging(false);
+      if (committed.current) return;
+      committed.current = true;
+      props.onCommit(dragIndex);
+    },
   };
 
   const activeIndex = dragging ? dragIndex : props.value;

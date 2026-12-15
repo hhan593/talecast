@@ -529,4 +529,49 @@ describe('issue #28/#37 渐弱竞态与状态清理', () => {
     const jobsCh2 = await s.generationStore.listJobsByChapter('p1', s.chapters[1].id);
     expect(jobsCh2.some((j) => j.voiceId === 'zh-CN-YunxiNeural')).toBe(true);
   });
+
+  it('断点续听按段 ordinal 定位，失败段被过滤后不错位', async () => {
+    const s = await setupWithGeneratedChapter();
+    const chapterId = s.chapters[0].id;
+    const baseJob = await s.generationStore.getJob(s.started.value.jobId);
+    const source = (await s.generationStore.listSegments(s.started.value.jobId))[0];
+    const inputHash = await s.generation.resolveChapterInputHash('p1', chapterId);
+    expect(baseJob).not.toBeNull();
+    expect(inputHash).not.toBeNull();
+
+    const segments = [0, 1, 2].map((ordinal) => ({
+      ...source,
+      id: `ordinal-seg-${ordinal}`,
+      jobId: 'ordinal-job',
+      ordinal,
+      text: `第${ordinal}段`,
+      textHash: `ordinal-hash-${ordinal}`,
+      status: 'done' as const,
+      filePath: source.filePath!,
+      startOffset: ordinal * 100,
+      endOffset: ordinal * 100 + 3,
+      error: null,
+    }));
+    await s.generationStore.createJob(
+      {
+        ...baseJob!,
+        id: 'ordinal-job',
+        status: 'done',
+        inputHash: inputHash!,
+        totalSegments: 3,
+        progress: 3,
+        createdAt: Date.now() + 1000,
+        updatedAt: Date.now() + 1000,
+      },
+      segments,
+    );
+    // createJob 会复制 segments，失败态需建任务后再改
+    await s.generationStore.updateSegment(segments[0].id, { status: 'failed', error: '合成失败' });
+
+    const played = await s.playback.playChapter('p1', chapterId, 0, 0, 2);
+    expect(played.ok).toBe(true);
+    // ordinal=2 在过滤掉失败段后位于队列下标 1；旧的下标语义会误播第 0 段
+    expect(s.playback.getState().segmentIndex).toBe(1);
+    expect(s.audioPlayer.loaded.at(-1)).toBe(segments[2].filePath);
+  });
 });

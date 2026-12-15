@@ -45,10 +45,15 @@ export function useListeningSession(projectId: string, options: ListeningSession
   const resumeListeningChapter = useCallback(() => {
     if (!resumeListening) return;
     const { chapterId, segmentOrdinal, offsetMs } = resumeListening;
-    setResumeListening(null);
     options.onResumeOpenChapter(chapterId);
-    void playback.playChapter(chapterId, segmentOrdinal, offsetMs).then((result) => {
-      options.onToast(result.ok ? t('workbench.resumeListeningStarted') : result.error.message);
+    void playback.playChapterFromOrdinal(chapterId, segmentOrdinal, offsetMs).then((result) => {
+      // 失败时保留入口：用户修好音频/重新生成后可再试，不让「继续收听」凭空消失
+      if (!result.ok) {
+        options.onToast(result.error.message);
+        return;
+      }
+      setResumeListening(null);
+      options.onToast(t('workbench.resumeListeningStarted'));
     });
   }, [resumeListening, playback, options, t]);
 
