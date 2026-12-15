@@ -1,5 +1,5 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, FlatList, Pressable, Text, View } from 'react-native';
 
 import { Toast } from '@/components/toast';
@@ -11,11 +11,24 @@ import { useI18n } from '@/hooks/use-i18n';
 export default function ReviewModal() {
   const params = useLocalSearchParams<{ id: string; proposalId: string }>();
   const projectId = params.id;
-  const { project } = useProject(projectId);
-  const proposal = useProposal(projectId, params.proposalId, project?.revision ?? -1);
+  const { project, refresh: refreshProject, apply } = useProject(projectId);
+  const proposal = useProposal(projectId, params.proposalId, project?.revision ?? -1, apply);
+  const reloadProposal = proposal.reload;
   const router = useRouter();
   const { t } = useI18n();
   const services = useServices();
+  const focusedOnce = useRef(false);
+  // 从工作台/助手返回本页时目录可能已变：revision 与候选状态都需回读
+  useFocusEffect(
+    useCallback(() => {
+      if (!focusedOnce.current) {
+        focusedOnce.current = true;
+        return;
+      }
+      void refreshProject();
+      void reloadProposal();
+    }, [refreshProject, reloadProposal]),
+  );
   // 采用成功走非阻塞 toast（issue #131）：展示 2.4s 后自动返回详情页，替代打断式 Alert
   const [appliedToast, setAppliedToast] = useState<string | null>(null);
 

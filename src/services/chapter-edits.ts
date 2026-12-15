@@ -73,6 +73,16 @@ function renumber(chapters: Chapter[]): Chapter[] {
   return chapters.map((chapter, index) => ({ ...chapter, ordinal: index }));
 }
 
+/** 拆分新章 id：同一章可能被连续拆多次，固定 `${id}-b` 第二次会撞 chapters 主键 */
+function uniqueChapterId(chapters: Chapter[], baseId: string): string {
+  const ids = new Set(chapters.map((chapter) => chapter.id));
+  if (!ids.has(`${baseId}-b`)) return `${baseId}-b`;
+  for (let suffix = 2; ; suffix += 1) {
+    const candidate = `${baseId}-b${suffix}`;
+    if (!ids.has(candidate)) return candidate;
+  }
+}
+
 function requireChapter(chapters: Chapter[], chapterId: string): { chapter: Chapter; index: number } {
   const index = chapters.findIndex((c) => c.id === chapterId);
   if (index === -1) throw new Error('章节不存在');
@@ -118,7 +128,7 @@ export function createChapterEditService(deps: ChapterEditDeps) {
         const first: Chapter = { ...chapter, endOffset: command.splitAtOffset };
         const second: Chapter = {
           ...chapter,
-          id: `${chapter.id}-b`,
+          id: uniqueChapterId(chapters, chapter.id),
           title: `${chapter.title}（下）`,
           startOffset: command.splitAtOffset,
           headingLine: null,

@@ -1,6 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useColorScheme ,
   ActivityIndicator,
@@ -41,10 +41,10 @@ export default function ProjectWorkbenchScreen() {
   const params = useLocalSearchParams<{ id: string }>();
   const projectId = params.id;
   const colorScheme = useColorScheme();
-  const { project, loading, notFound } = useProject(projectId);
+  const { project, loading, notFound, refresh: refreshProject, apply: applyProject } = useProject(projectId);
   const services = useServices();
   const { t } = useI18n();
-  const library = useLibrary(projectId, project?.revision ?? -1);
+  const library = useLibrary(projectId, project?.revision ?? -1, applyProject);
   const generation = useGeneration(projectId);
   const bookVoices = useCharacters(projectId);
   const router = useRouter();
@@ -67,6 +67,26 @@ export default function ProjectWorkbenchScreen() {
   const assistant = useAssistant(projectId);
   const bookmarks = useBookmarks(projectId);
   const annotations = useAnnotations(projectId);
+  const focusedOnce = useRef(false);
+  const refreshLibrary = library.refresh;
+  const refreshVoices = bookVoices.refresh;
+  const refreshBookmarks = bookmarks.refresh;
+  const refreshAnnotations = annotations.refresh;
+
+  // 从角色中心/审阅页返回时目录、来源、revision 可能已被改动，重新聚焦即对齐
+  useFocusEffect(
+    useCallback(() => {
+      if (!focusedOnce.current) {
+        focusedOnce.current = true;
+        return;
+      }
+      void refreshProject();
+      void refreshLibrary();
+      void refreshVoices();
+      void refreshBookmarks();
+      void refreshAnnotations();
+    }, [refreshProject, refreshLibrary, refreshVoices, refreshBookmarks, refreshAnnotations]),
+  );
   const [longPressRange, setLongPressRange] = useState<{ start: number; end: number } | null>(null);
   // 服务内部错误（等待超时/自动连播失败）以非阻塞 toast 透出（A4/A5）
   useEffect(() => {

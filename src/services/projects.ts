@@ -11,6 +11,10 @@ import type { Project } from '@/domain/types';
 export interface ProjectsServiceDeps {
   projectRepository: ProjectRepository;
   receiptStore: ReceiptStore;
+  /** 删除书籍时清理封面文件（可选：Web/测试不注入） */
+  coverStore?: {
+    remove(projectId: string): Promise<void>;
+  };
 }
 
 export interface CreateProjectCommand extends Command {
@@ -75,6 +79,8 @@ export function createProjectsService(deps: ProjectsServiceDeps) {
         const project = await deps.projectRepository.get(command.projectId);
         if (!project) return errError('bookMissing');
         await deps.projectRepository.delete(command.projectId);
+        // 数据库删除已提交；文件清理失败不回滚（避免留下删不掉的书），下次启动可再扫
+        await deps.coverStore?.remove(command.projectId).catch(() => undefined);
         return ok(null);
       } catch (error) {
         return err('storage', `删除书籍失败：${errorMessage(error)}`);

@@ -1,15 +1,32 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '@/container';
 import type { ChapterDraft, ProposalStatus } from '@/domain/split';
 import type { SplitProposalRecord } from '@/domain/ports';
+import type { Project } from '@/domain/types';
 
-export function useProposal(projectId: string, proposalId: string, revision: number) {
+export function useProposal(
+  projectId: string,
+  proposalId: string,
+  revision: number,
+  onRevision?: (project: Project) => void,
+) {
   const services = useServices();
   const [record, setRecord] = useState<SplitProposalRecord | null>(null);
   const [drafts, setDrafts] = useState<ChapterDraft[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** 采用成功后 revision 已推进，撤销不能再拿打开页面时的旧值 */
+  const revisionRef = useRef(revision);
+  const onRevisionRef = useRef(onRevision);
+
+  useEffect(() => {
+    revisionRef.current = revision;
+  }, [projectId, revision]);
+
+  useEffect(() => {
+    onRevisionRef.current = onRevision;
+  }, [onRevision]);
 
   const reload = useCallback(async () => {
     const found = await services.libraryQuery.getProposal(proposalId);
@@ -21,6 +38,14 @@ export function useProposal(projectId: string, proposalId: string, revision: num
     void reload();
   }, [reload]);
 
+  const syncRevision = useCallback(async () => {
+    const project = await services.projects.getProject(projectId);
+    if (project) {
+      revisionRef.current = project.revision;
+      onRevisionRef.current?.(project);
+    }
+  }, [projectId, services]);
+
   const adopt = useCallback(async () => {
     setBusy(true);
     try {
@@ -28,16 +53,21 @@ export function useProposal(projectId: string, proposalId: string, revision: num
         commandId: services.newCommandId(),
         projectId,
         proposalId,
-        expectedRevision: revision,
+        expectedRevision: revisionRef.current,
       });
-      if (!result.ok) setError(result.error.message);
-      else setError(null);
+      if (!result.ok) {
+        setError(result.error.message);
+        if (result.error.code === 'conflict') await syncRevision();
+      } else {
+        setError(null);
+        await syncRevision();
+      }
       await reload();
       return result;
     } finally {
       setBusy(false);
     }
-  }, [projectId, proposalId, reload, revision, services]);
+  }, [projectId, proposalId, reload, services, syncRevision]);
 
   const undo = useCallback(async () => {
     setBusy(true);
@@ -46,17 +76,22 @@ export function useProposal(projectId: string, proposalId: string, revision: num
         commandId: services.newCommandId(),
         projectId,
         proposalId,
-        expectedRevision: revision,
+        expectedRevision: revisionRef.current,
       });
-      if (!result.ok) setError(result.error.message);
-      else setError(null);
+      if (!result.ok) {
+        setError(result.error.message);
+        if (result.error.code === 'conflict') await syncRevision();
+      } else {
+        setError(null);
+        await syncRevision();
+      }
       await reload();
       return result;
     } finally {
       setBusy(false);
     }
-  }, [projectId, proposalId, reload, revision, services]);
+  }, [projectId, proposalId, reload, services, syncRevision]);
 
   const status: ProposalStatus | null = record?.status ?? null;
-  return { record, drafts, status, busy, error, adopt, undo };
+  return { record, drafts, status, busy, error, adopt, undo, reload };
 }

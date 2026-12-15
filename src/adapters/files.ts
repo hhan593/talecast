@@ -14,6 +14,8 @@ import type { AudioFileStore, FilePicker, SourceFileStore } from '@/domain/ports
 
 const SOURCES_DIR = 'sources';
 const AUDIO_DIR = 'audio';
+const COVERS_DIR = 'covers';
+const COVER_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'gif'] as const;
 
 /** 解码文本缓存：键为内容哈希、值不可变；生成/播放/阅读/助手 6 个场景共用（M-4） */
 const decodedTextCache = new Map<string, string>();
@@ -57,11 +59,21 @@ function sourcesDirectoryUri(): string {
 }
 
 /** 沙盒按内容寻址存储实现：写后不可变；同哈希重复导入直接复用 */
-/** 书籍封面（v0.14.0）：写缓存文档目录，路径存 settings `cover:<projectId>` */
+/** 书籍封面（v0.14.0）：写持久文档目录，路径存 settings `cover:<projectId>` */
 export const coverFileStore = {
   async write(projectId: string, bytes: Uint8Array, mime: string): Promise<string> {
     const ext = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : mime === 'image/gif' ? 'gif' : 'jpg';
-    const fileUri = `${FileSystem.cacheDirectory}cover-${projectId}.${ext}`;
+    // 文档目录在原生端稳定存在；Web 预览没有沙盒文件系统，返回空串让书架用占位封面
+    if (!FileSystem.documentDirectory) return '';
+    const dir = await ensureDir(directoryUri(COVERS_DIR));
+    const fileUri = `${dir}${projectId}.${ext}`;
+    // 同书换封面时清掉其他扩展名的旧文件，避免换格式后留下孤儿文件
+    for (const other of COVER_EXTENSIONS) {
+      if (other === ext) continue;
+      const stale = `${dir}${projectId}.${other}`;
+      const info = await FileSystem.getInfoAsync(stale);
+      if (info.exists) await FileSystem.deleteAsync(stale, { idempotent: true });
+    }
     // 分块 base64：一次性展开整张封面字节会撞引擎参数上限（~64KB）且极慢（issue #30）
     let binary = '';
     const CHUNK = 0x8000;
@@ -73,6 +85,48 @@ export const coverFileStore = {
       encoding: FileSystem.EncodingType.Base64,
     });
     return fileUri;
+  },
+
+  /**
+   * 升级兼容（B3）：旧版本把封面写在 cacheDirectory，系统清缓存后文件会消失。
+   * 首次读取时把旧文件搬进 documentDirectory/covers/；文件已不存在则返回 null 让书架回退占位封面。
+   */
+  async ensureDurable(projectId: string, storedPath: string | null): Promise<string | null> {
+    if (!storedPath) return null;
+    const documentRoot = FileSystem.documentDirectory ?? '';
+    // 无文档目录（Web）时没有迁移目标，保持原路径
+    if (!documentRoot) return storedPath;
+    if (storedPath.startsWith(documentRoot)) {
+      // 已迁移但文件被外部清理：返回 null，让书架回退占位封面
+      const current = await FileSystem.getInfoAsync(storedPath);
+      return current.exists ? storedPath : null;
+    }
+    const legacy = await FileSystem.getInfoAsync(storedPath);
+    if (!legacy.exists) return null;
+    const match = /\.(png|webp|gif|jpe?g)$/i.exec(storedPath);
+    const ext = (match?.[1] ?? 'jpg').toLowerCase();
+    const target = `${await ensureDir(directoryUri(COVERS_DIR))}${projectId}.${ext}`;
+    const existing = await FileSystem.getInfoAsync(target);
+    if (!existing.exists) {
+      await FileSystem.moveAsync({ from: storedPath, to: target });
+    } else {
+      await FileSystem.deleteAsync(storedPath, { idempotent: true });
+    }
+    return target;
+  },
+
+  /** 删书时清理封面文件（含可能残留的旧缓存路径） */
+  async remove(projectId: string): Promise<void> {
+    const durableDir = `${FileSystem.documentDirectory ?? ''}${COVERS_DIR}/`;
+    const cacheDir = FileSystem.cacheDirectory ?? '';
+    const targets = [
+      ...(FileSystem.documentDirectory ? COVER_EXTENSIONS.map((ext) => `${durableDir}${projectId}.${ext}`) : []),
+      ...(cacheDir ? COVER_EXTENSIONS.map((ext) => `${cacheDir}cover-${projectId}.${ext}`) : []),
+    ];
+    for (const target of targets) {
+      const info = await FileSystem.getInfoAsync(target);
+      if (info.exists) await FileSystem.deleteAsync(target, { idempotent: true });
+    }
   },
 };
 
