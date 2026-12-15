@@ -139,6 +139,10 @@ const services = {
     projectRepository: adapters.projectRepository,
     receiptStore: adapters.receiptStore,
     coverStore,
+    audioGc: {
+      listReferencedHashes: () => adapters.generationStore.listReferencedTextHashes(),
+      pruneUnreferenced: (referenced) => sandboxAudioFileStore.pruneUnreferenced(referenced),
+    },
   }),
   import: createImportService({
     filePicker: documentPickerFilePicker,

@@ -229,4 +229,32 @@ export const sandboxAudioFileStore: AudioFileStore = {
       encoding: FileSystem.EncodingType.UTF8,
     });
   },
+
+  /**
+   * 孤儿音频回收（B2 资源 GC）：audio/ 按内容寻址共享，删书后不再被任何任务段引用的
+   * <hash>.mp3 与 <hash>.mp3.words.json 一并清理；目录不存在或 Web 无沙盒时静默跳过。
+   */
+  async pruneUnreferenced(referencedHashes: ReadonlySet<string>): Promise<number> {
+    if (!FileSystem.documentDirectory) return 0;
+    const dir = audioDirectoryUri();
+    let entries: string[];
+    try {
+      entries = await FileSystem.readDirectoryAsync(dir);
+    } catch {
+      return 0;
+    }
+    let removed = 0;
+    const WORD_SUFFIX = '.mp3.words.json';
+    for (const entry of entries) {
+      const hash = entry.endsWith(WORD_SUFFIX)
+        ? entry.slice(0, -WORD_SUFFIX.length)
+        : entry.endsWith('.mp3')
+          ? entry.slice(0, -4)
+          : null;
+      if (!hash || referencedHashes.has(hash)) continue;
+      await FileSystem.deleteAsync(`${dir}${entry}`, { idempotent: true });
+      removed += 1;
+    }
+    return removed;
+  },
 };

@@ -86,6 +86,22 @@ export class FakeAudioFileStore implements AudioFileStore {
     if (content === undefined) throw new Error(`伴生文本不存在 ${path}`);
     return content;
   }
+
+  async pruneUnreferenced(referencedHashes: ReadonlySet<string>): Promise<number> {
+    let removed = 0;
+    for (const hash of [...this.files.keys()]) {
+      if (referencedHashes.has(hash)) continue;
+      this.files.delete(hash);
+      removed += 1;
+    }
+    for (const key of [...this.texts.keys()]) {
+      const match = /^fake:\/\/audio\/(.+)\.mp3\.words\.json$/.exec(key);
+      if (!match || referencedHashes.has(match[1])) continue;
+      this.texts.delete(key);
+      removed += 1;
+    }
+    return removed;
+  }
 }
 
 export class FakeBindingRepository implements BindingRepository {
@@ -199,6 +215,10 @@ export class FakeGenerationStore implements GenerationStore {
 
   async listSegments(jobId: string): Promise<GenerationSegmentRecord[]> {
     return [...(this.segments.get(jobId) ?? [])];
+  }
+
+  async listReferencedTextHashes(): Promise<string[]> {
+    return [...new Set([...this.segments.values()].flat().map((segment) => segment.textHash))];
   }
 
   async updateSegment(
