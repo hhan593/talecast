@@ -2,7 +2,7 @@
   "expo": {
     "name": "TaleCast",
     "slug": "talecast",
-    "version": "0.22.3",
+    "version": "0.22.4",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "talecast",
@@ -18,7 +18,7 @@
     },
     "android": {
       "package": "com.hhan593.talecast",
-      "versionCode": 2203,
+      "versionCode": 2204,
       "adaptiveIcon": {
         "backgroundColor": "#F6F1E7",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
