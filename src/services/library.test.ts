@@ -486,6 +486,23 @@ describe('工程删除服务', () => {
     expect(result.ok).toBe(true);
   });
 
+  it('启动维护 pruneOrphanAudio 清理孤儿音频并返回删除数', async () => {
+    let seen: string[] = [];
+    const books = createProjectsService({
+      projectRepository: new FakeProjectRepository([]),
+      receiptStore: new FakeReceiptStore(),
+      audioGc: {
+        listReferencedHashes: async () => ['hash-keep'],
+        pruneUnreferenced: async (referenced) => {
+          seen = [...referenced];
+          return 3;
+        },
+      },
+    });
+    expect(await books.pruneOrphanAudio()).toBe(3);
+    expect(seen).toEqual(['hash-keep']);
+  });
+
   it('删除工程后工程不可再取，重复删除返回 not_found', async () => {
     const s = setup();
     const first = await s.projectsService.deleteProject({ projectId: 'p1' });

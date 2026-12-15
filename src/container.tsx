@@ -266,6 +266,8 @@ const services = {
     installCrashLog();
     void services.generation.recoverInterrupted();
     void services.playback.restoreRate();
+    // 启动回收历史删书遗留的孤儿音频（按剩余任务段引用集合，避免内容寻址文件只增不减）
+    void services.projects.pruneOrphanAudio();
   }
 
   // 类组件（ErrorBoundary）无法经 hook 取服务：组合根经全局引用注入**最小载荷**（issue #41）
