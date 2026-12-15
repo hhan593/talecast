@@ -51,14 +51,22 @@ export default function BookshelfScreen() {
   // 封面路径加载（v0.14.0）：EPUB 导入时提取的内嵌封面
   useEffect(() => {
     if (!projects) return;
-    void (async () => {
+    let cancelled = false;
+    void Promise.all(
+      projects.map(async (project) => {
+        // 单本封面读取失败不影响其他书，避免整批 Promise.all 拒绝
+        const path = await services.import.getCover(project.id).catch(() => null);
+        return [project.id, path] as const;
+      }),
+    ).then((entries) => {
+      if (cancelled) return;
       const next: Record<string, string> = {};
-      for (const project of projects) {
-        const path = await services.settings.getSetting(`cover:${project.id}`);
-        if (path) next[project.id] = path;
-      }
+      for (const [id, path] of entries) if (path) next[id] = path;
       setCovers(next);
-    })();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [projects, services]);
 
   const toggleView = useCallback(() => {

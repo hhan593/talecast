@@ -30,6 +30,8 @@ export interface ImportDeps {
   coverStore?: {
     write(projectId: string, bytes: Uint8Array, mime: string): Promise<string>;
   };
+  /** 封面读取（书架消费）：把旧缓存路径迁移到持久目录，文件丢失返回 null（B3） */
+  resolveCoverPath?: (projectId: string) => Promise<string | null>;
   settingsRepository?: import('@/domain/ports').SettingsRepository;
 }
 
@@ -232,6 +234,12 @@ function runImport(deps: ImportDeps, command: ImportSourceCommand): Promise<Resu
 
 export function createImportService(deps: ImportDeps) {
   return {
+    /** 书架封面读取：经 adapter 完成旧缓存路径迁移，路径失效时返回 null 让 UI 回退占位封面 */
+    getCover(projectId: string): Promise<string | null> {
+      if (deps.resolveCoverPath) return deps.resolveCoverPath(projectId);
+      return deps.settingsRepository?.get(`cover:${projectId}`) ?? Promise.resolve(null);
+    },
+
     /** 幂等入口：相同 commandId 直接返回旧回执，不重复写文件/数据库 */
     importSource(command: ImportSourceCommand): Promise<Result<ImportSourceResult>> {
       return deps.receiptStore

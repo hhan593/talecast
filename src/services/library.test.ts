@@ -238,6 +238,96 @@ describe('P1 导入 → 分章 → 采用/撤销 → 编辑 全流程', () => {
     expect(s.library.calls.filter((c) => c.startsWith('replaceChapters'))).toHaveLength(0);
   });
 
+  it('连续章节编辑可复用上一命令返回的 revision', async () => {
+    const s = setup();
+    const bytes = await loadSample();
+    await s.importService.importSource({ commandId: 'c-import', projectId: 'p1', fileName: 'n.txt', bytes });
+    const chapters = await s.library.listChapters('p1');
+
+    const first = await s.chapterEdits.renameChapter({
+      commandId: 'c-rename-1',
+      projectId: 'p1',
+      chapterId: chapters[1].id,
+      newTitle: '第一章 重逢（第一次）',
+      expectedRevision: s.project.revision,
+    });
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+
+    const second = await s.chapterEdits.renameChapter({
+      commandId: 'c-rename-2',
+      projectId: 'p1',
+      chapterId: chapters[2].id,
+      newTitle: '第二章 别离（第二次）',
+      expectedRevision: first.value.project.revision,
+    });
+    expect(second.ok).toBe(true);
+    expect(s.library.calls.filter((c) => c === 'mutateChapters(rename)')).toHaveLength(2);
+  });
+
+  it('采用分章后立即撤销：使用采用后的 revision 可成功回退', async () => {
+    const s = setup();
+    const bytes = await loadSample();
+    await s.importService.importSource({ commandId: 'c-import', projectId: 'p1', fileName: 'n.txt', bytes });
+    const before = await s.library.listChapters('p1');
+    const proposed = await s.splitReview.proposeResplit({ commandId: 'c-prop', projectId: 'p1' });
+    expect(proposed.ok).toBe(true);
+    if (!proposed.ok) return;
+
+    const adopted = await s.splitReview.adoptProposal({
+      commandId: 'c-adopt',
+      projectId: 'p1',
+      proposalId: proposed.value.proposalId,
+      expectedRevision: s.project.revision,
+    });
+    expect(adopted.ok).toBe(true);
+    if (!adopted.ok) return;
+
+    const undone = await s.splitReview.undoAdopt({
+      commandId: 'c-undo',
+      projectId: 'p1',
+      proposalId: proposed.value.proposalId,
+      expectedRevision: s.project.revision,
+    });
+    expect(undone.ok).toBe(true);
+    expect((await s.library.listChapters('p1')).map((c) => c.title)).toEqual(before.map((c) => c.title));
+  });
+
+  it('同一章连续拆分两次：新章 id 不撞 chapters 主键', async () => {
+    const s = setup();
+    const bytes = await loadSample();
+    await s.importService.importSource({ commandId: 'c-import', projectId: 'p1', fileName: 'n.txt', bytes });
+    let chapters = await s.library.listChapters('p1');
+    const host = chapters[2];
+    const firstSplitAt = Math.floor((host.startOffset + host.endOffset) / 2);
+    const secondSplitAt = Math.floor((host.startOffset + firstSplitAt) / 2);
+
+    const first = await s.chapterEdits.splitChapter({
+      commandId: 'c-split-1',
+      projectId: 'p1',
+      chapterId: host.id,
+      splitAtOffset: firstSplitAt,
+      expectedRevision: s.project.revision,
+    });
+    expect(first.ok).toBe(true);
+    chapters = await s.library.listChapters('p1');
+    const firstNewId = chapters[3].id;
+    expect(firstNewId).toBe(`${host.id}-b`);
+
+    const second = await s.chapterEdits.splitChapter({
+      commandId: 'c-split-2',
+      projectId: 'p1',
+      chapterId: host.id,
+      splitAtOffset: secondSplitAt,
+      expectedRevision: s.project.revision,
+    });
+    expect(second.ok).toBe(true);
+    chapters = await s.library.listChapters('p1');
+    expect(chapters).toHaveLength(6);
+    expect(new Set(chapters.map((c) => c.id)).size).toBe(chapters.length);
+    expect(chapters[3].id).toBe(`${host.id}-b2`);
+  });
+
   it('章节编辑：拆分/边界/删除，区间保持衔接覆盖', async () => {
     const s = setup();
     const bytes = await loadSample();
@@ -344,6 +434,20 @@ describe('P1 导入 → 分章 → 采用/撤销 → 编辑 全流程', () => {
 });
 
 describe('工程删除服务', () => {
+  it('删除工程时清理封面文件', async () => {
+    const removed: string[] = [];
+    const books = createProjectsService({
+      projectRepository: new FakeProjectRepository([
+        { id: 'p1', title: '示例', description: '', tags: [], revision: 0, createdAt: 1, updatedAt: 1 },
+      ]),
+      receiptStore: new FakeReceiptStore(),
+      coverStore: { remove: async (projectId) => { removed.push(projectId); } },
+    });
+    const result = await books.deleteProject({ projectId: 'p1' });
+    expect(result.ok).toBe(true);
+    expect(removed).toEqual(['p1']);
+  });
+
   it('删除工程后工程不可再取，重复删除返回 not_found', async () => {
     const s = setup();
     const first = await s.projectsService.deleteProject({ projectId: 'p1' });

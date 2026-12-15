@@ -11,7 +11,8 @@ import {
   sandboxAudioFileStore,
   sandboxSourceFileStore,
   shareTextFile,
- coverFileStore } from '@/adapters/files';
+  coverFileStore,
+} from '@/adapters/files';
 import { EXPORTS_DIR_URI, Mp3ChapterExporter } from '@/adapters/audio-export';
 import { createOpenAiCompatibleLlmGateway } from '@/adapters/llm/client';
 import { createGithubReleaseGateway } from '@/adapters/github-release';
@@ -81,6 +82,15 @@ const audioPlayer =
     : new WebNoopAudioPlayer();
 
 const coverStore = coverFileStore;
+/** 封面路径读取：顺手完成旧缓存路径 → 持久文档目录的迁移（B3），书架只消费持久 URI */
+const resolveCoverPath = async (projectId: string): Promise<string | null> => {
+  const stored = await adapters.settingsRepository.get(`cover:${projectId}`);
+  if (!stored) return null;
+  const durable = await coverStore.ensureDurable(projectId, stored);
+  // 旧路径失效：清掉设置键，让书架稳定回退占位封面而不是每次重试读文件
+  if (durable !== stored) await adapters.settingsRepository.set(`cover:${projectId}`, durable ?? '');
+  return durable;
+};
 
 const libraryQuery = createLibraryQueryService({
   libraryRepository: adapters.libraryRepository,
@@ -128,6 +138,7 @@ const services = {
   projects: createProjectsService({
     projectRepository: adapters.projectRepository,
     receiptStore: adapters.receiptStore,
+    coverStore,
   }),
   import: createImportService({
     filePicker: documentPickerFilePicker,
@@ -151,6 +162,7 @@ const services = {
       },
     },
     coverStore,
+    resolveCoverPath,
     settingsRepository: adapters.settingsRepository,
   }),
   libraryQuery,  splitReview: createSplitReviewService({

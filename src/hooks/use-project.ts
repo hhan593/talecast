@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '@/container';
 import type { Project } from '@/domain/types';
@@ -8,26 +8,35 @@ export function useProject(id: string) {
   const services = useServices();
   const [loading, setLoading] = useState(true);
   const [project, setProject] = useState<Project | null>(null);
+  const requestRef = useRef(0);
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setProject(null);
-    services.projects
-      .getProject(id)
-      .then((found) => {
-        if (!cancelled) setProject(found);
-      })
-      .catch(() => {
-        if (!cancelled) setProject(null);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
+  const refresh = useCallback(async (): Promise<Project | null> => {
+    const request = ++requestRef.current;
+    try {
+      const found = await services.projects.getProject(id);
+      if (request !== requestRef.current) return null;
+      setProject(found);
+      setLoading(false);
+      return found;
+    } catch {
+      if (request === requestRef.current) setLoading(false);
+      return null;
+    }
   }, [id, services]);
 
-  return { project, loading, notFound: !loading && project === null };
+  /** 写命令已返回最新 Project 时直接落 state，省一次读且阻断在途旧 refresh 覆盖 */
+  const apply = useCallback((next: Project) => {
+    requestRef.current += 1;
+    setProject(next);
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    requestRef.current += 1;
+    setLoading(true);
+    setProject(null);
+    void refresh();
+  }, [refresh]);
+
+  return { project, loading, notFound: !loading && project === null, refresh, apply };
 }

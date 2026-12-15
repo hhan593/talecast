@@ -99,12 +99,17 @@ export function createGenerationService(deps: GenerationDeps) {
   // 预生成窗口（issue #142）：一次听书自动铺满后 10 章。服务级 FIFO + 单泵串行——
   // startGeneration 受理即返回，连发会 N 并发压 provider；串行后并发上限=预生成 1+手动 1
   const PREGEN_DEPTH = 10;
-  const pregenQueue: Array<{ projectId: string; chapterId: string }> = [];
+  const pregenQueue: { projectId: string; chapterId: string }[] = [];
   let pregenPumping = false;
+  /** 预生成完成事件：串行泵用事件通知替代 250ms 轮询 DB（A16） */
+  const pregenSettled = new Set<(event: { jobId: string; status: 'done' | 'failed' }) => void>();
   const jobActivityListeners = new Set<(event: GenerationJobActivity) => void>();
   const segmentDoneListeners = new Set<(event: { jobId: string; ordinal: number; filePath: string }) => void>();
   const emitJobActivity = (event: GenerationJobActivity): void => {
     for (const listener of jobActivityListeners) listener(event);
+  };
+  const emitPregenSettled = (event: { jobId: string; status: 'done' | 'failed' }): void => {
+    for (const listener of pregenSettled) listener(event);
   };
   const emitSegmentDone = (jobId: string, ordinal: number, filePath: string): void => {
     for (const listener of segmentDoneListeners) listener({ jobId, ordinal, filePath });
@@ -122,18 +127,28 @@ export function createGenerationService(deps: GenerationDeps) {
           chapterId: head.chapterId,
         });
         if (result.ok) {
-          // 受理 ≠ 完成：轮询本章至终态再铺下一章，保证 provider 串行
+          // 受理 ≠ 完成：等本章落终态再铺下一章，保证 provider 串行。
+          // 先订阅再查状态，避免任务瞬间完成时事件先于订阅到达（A16：事件替代 250ms 轮询）。
           emitJobActivity({ chapterId: head.chapterId, jobId: result.value.jobId, status: 'running' });
-          let terminal: 'done' | 'failed' = 'failed';
-          for (;;) {
-            const job = await deps.generationStore.getJob(result.value.jobId);
-            if (!job || job.status === 'done' || job.status === 'failed') {
-              terminal = job?.status === 'done' ? 'done' : 'failed';
-              break;
-            }
-            await new Promise((resolve) => setTimeout(resolve, 250));
+          let resolveSettled: ((status: 'done' | 'failed') => void) | null = null;
+          const settled = new Promise<'done' | 'failed'>((resolve) => {
+            resolveSettled = resolve;
+          });
+          const jobId = result.value.jobId;
+          const onSettled = (event: { jobId: string; status: 'done' | 'failed' }): void => {
+            if (event.jobId === jobId) resolveSettled?.(event.status);
+          };
+          pregenSettled.add(onSettled);
+          try {
+            const job = await deps.generationStore.getJob(jobId);
+            const status: 'done' | 'failed' =
+              job && (job.status === 'done' || job.status === 'failed')
+                ? job.status
+                : await settled;
+            emitJobActivity({ chapterId: head.chapterId, jobId, status });
+          } finally {
+            pregenSettled.delete(onSettled);
           }
-          emitJobActivity({ chapterId: head.chapterId, jobId: result.value.jobId, status: terminal });
         }
       }
     } finally {
@@ -249,6 +264,16 @@ export function createGenerationService(deps: GenerationDeps) {
   }
 
   async function runJobSegments(jobId: string, startOrdinal = 0): Promise<void> {
+    try {
+      await runJobSegmentsInner(jobId, startOrdinal);
+    } finally {
+      // 终态通知预生成泵：多读一次任务，换掉整段生成期间的 250ms 轮询
+      const finished = await deps.generationStore.getJob(jobId);
+      emitPregenSettled({ jobId, status: finished?.status === 'done' ? 'done' : 'failed' });
+    }
+  }
+
+  async function runJobSegmentsInner(jobId: string, startOrdinal = 0): Promise<void> {
     const job = await deps.generationStore.getJob(jobId);
     if (!job) return;
     const segments = await deps.generationStore.listSegments(jobId);
@@ -541,8 +566,15 @@ export function createGenerationService(deps: GenerationDeps) {
         const chapters = await deps.libraryRepository.listChapters(projectId);
         const index = chapters.findIndex((c) => c.id === currentChapterId);
         for (const next of chapters.slice(index + 1, index + 1 + PREGEN_DEPTH)) {
-          const currentHash = await api.resolveChapterInputHash(projectId, next.id);
           const jobs = await deps.generationStore.listJobsByChapter(projectId, next.id);
+          if (pregenQueue.some((q) => q.chapterId === next.id)) continue;
+          // 无历史任务（首次预生成最常见路径）：无需算整章计划与 inputHash，直接入队
+          if (jobs.length === 0) {
+            pregenQueue.push({ projectId, chapterId: next.id });
+            continue;
+          }
+          // 有任务时才比对新输入的 hash：旧音色任务不应挡住新音色下的预生成
+          const currentHash = await api.resolveChapterInputHash(projectId, next.id);
           if (
             jobs.some(
               (j) =>
@@ -552,7 +584,6 @@ export function createGenerationService(deps: GenerationDeps) {
           ) {
             continue;
           }
-          if (pregenQueue.some((q) => q.chapterId === next.id)) continue;
           pregenQueue.push({ projectId, chapterId: next.id });
         }
         void pumpPregen();

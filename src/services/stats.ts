@@ -6,6 +6,8 @@ import type { SettingsRepository } from '@/domain/ports';
 
 export interface StatsDeps {
   settingsRepository: SettingsRepository;
+  /** 当前时间源（测试注入）；默认系统时钟 */
+  now?: () => Date;
 }
 
 export interface ReadingStats {
@@ -22,21 +24,24 @@ export interface ReadingStats {
 const STATS_KEY = 'reading-stats';
 
 export function createStatsService(deps: StatsDeps) {
+  const todayKey = (): string => localDateKey(deps.now?.() ?? new Date());
+
   return {
     async getStats(): Promise<ReadingStats> {
+      const date = todayKey();
       const json = await deps.settingsRepository.get(STATS_KEY);
       if (!json) {
-        return { todayMs: 0, todayChars: 0, totalMs: 0, date: todayStr() };
+        return { todayMs: 0, todayChars: 0, totalMs: 0, date };
       }
       try {
         const parsed = JSON.parse(json) as ReadingStats;
-        if (parsed.date !== todayStr()) {
+        if (parsed.date !== date) {
           // 新的一天：今日清零，累计保留
-          return { todayMs: 0, todayChars: 0, totalMs: parsed.totalMs, date: todayStr() };
+          return { todayMs: 0, todayChars: 0, totalMs: parsed.totalMs, date };
         }
         return parsed;
       } catch {
-        return { todayMs: 0, todayChars: 0, totalMs: 0, date: todayStr() };
+        return { todayMs: 0, todayChars: 0, totalMs: 0, date };
       }
     },
 
@@ -47,15 +52,22 @@ export function createStatsService(deps: StatsDeps) {
         todayMs: stats.todayMs + durationMs,
         todayChars: stats.todayChars + charsRead,
         totalMs: stats.totalMs + durationMs,
-        date: todayStr(),
+        date: stats.date,
       };
       await deps.settingsRepository.set(STATS_KEY, JSON.stringify(updated));
     },
   };
 }
 
-function todayStr(): string {
-  return new Date().toISOString().slice(0, 10);
+/**
+ * 设备本地日期键（YYYY-MM-DD）。不能用 toISOString：它按 UTC 切日，
+ * UTC+8 用户会在早上 8 点把“今天”清零（B4）。
+ */
+export function localDateKey(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
 export type StatsService = ReturnType<typeof createStatsService>;

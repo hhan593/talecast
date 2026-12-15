@@ -1,20 +1,32 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '@/container';
 import { errorMessage, type Result } from '@/domain/result';
-import type { Chapter, SourceInfo } from '@/domain/types';
+import type { Chapter, Project, SourceInfo } from '@/domain/types';
 
 /**
  * 工作台数据入口（docs/plan.md 4.1）：目录、来源、导入、重新分章、章节编辑。
  * 全部写操作经 services（命令 + 幂等回执 + revision 守卫），UI 只消费 Result。
  */
-export function useLibrary(projectId: string, revision: number) {
+export function useLibrary(projectId: string, revision: number, onRevision?: (project: Project) => void) {
   const services = useServices();
   const [chapters, setChapters] = useState<Chapter[] | null>(null);
   const [source, setSource] = useState<SourceInfo | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const refresh = useCallback(async () => {
+  /** 写命令成功返回的 revision：父组件 setState 回流前，连续第二次操作不能再用旧值 */
+  const revisionRef = useRef(revision);
+  const onRevisionRef = useRef(onRevision);
+
+  useEffect(() => {
+    revisionRef.current = revision;
+  }, [projectId, revision]);
+
+  useEffect(() => {
+    onRevisionRef.current = onRevision;
+  }, [onRevision]);
+
+  const refresh = useCallback(async (options?: { preserveError?: boolean }) => {
     try {
       const [chapterRows, sourceInfo] = await Promise.all([
         services.libraryQuery.listChapters(projectId),
@@ -22,7 +34,7 @@ export function useLibrary(projectId: string, revision: number) {
       ]);
       setChapters(chapterRows);
       setSource(sourceInfo);
-      setError(null);
+      if (!options?.preserveError) setError(null);
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -32,26 +44,48 @@ export function useLibrary(projectId: string, revision: number) {
     void refresh();
   }, [refresh]);
 
+  /** 写命令成功后回读最新 revision，并同步到父组件，供下一次连续操作使用 */
+  const syncRevision = useCallback(async () => {
+    const project = await services.projects.getProject(projectId);
+    if (project) {
+      revisionRef.current = project.revision;
+      onRevisionRef.current?.(project);
+    }
+    return project;
+  }, [projectId, services]);
+
+  /** 冲突恢复：回读最新目录与 revision，让用户无需退出页面即可重试 */
+  const recover = useCallback(async () => {
+    await refresh({ preserveError: true });
+    return syncRevision();
+  }, [refresh, syncRevision]);
+
   const run = useCallback(async <T,>(action: () => Promise<Result<T>>): Promise<Result<T>> => {
     setBusy(true);
     try {
       const result = await action();
-      if (!result.ok) setError(result.error.message);
-      else setError(null);
+      if (!result.ok) {
+        setError(result.error.message);
+        if (result.error.code === 'conflict') await recover();
+      } else setError(null);
       return result;
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [recover]);
 
   /** 命令包装收口：newCommandId + 可选刷新（M-2） */
   const runCommand = useCallback(
-    async <T,>(command: (commandId: string) => Promise<Result<T>>, options?: { refresh?: boolean }) => {
-      const result = await run(() => command(services.newCommandId()));
+    async <T,>(
+      command: (commandId: string, expectedRevision: number) => Promise<Result<T>>,
+      options?: { refresh?: boolean },
+    ) => {
+      const result = await run(() => command(services.newCommandId(), revisionRef.current));
+      if (result.ok) await syncRevision();
       if (result.ok && options?.refresh !== false) await refresh();
       return result;
     },
-    [refresh, run, services],
+    [refresh, run, services, syncRevision],
   );
 
   /** 选文件直接导入（issue #63：编码自动识别，不向用户展示格式信息/选项；失败时经 error 提示） */
@@ -62,10 +96,13 @@ export function useLibrary(projectId: string, revision: number) {
           projectId,
           commandId: services.newCommandId(),
         });
-        if (imported.ok && imported.value) await refresh();
+        if (imported.ok && imported.value) {
+          await syncRevision();
+          await refresh();
+        }
         return imported;
       }),
-    [projectId, refresh, run, services],
+    [projectId, refresh, run, services, syncRevision],
   );
 
   const resplit = useCallback(
@@ -83,88 +120,88 @@ export function useLibrary(projectId: string, revision: number) {
   const adopt = useCallback(
     (proposalId: string) =>
       runCommand(
-        (commandId) =>
+        (commandId, expectedRevision) =>
           services.splitReview.adoptProposal({
             commandId,
             projectId,
             proposalId,
-            expectedRevision: revision,
+            expectedRevision,
           }),
       ),
-    [projectId, revision, runCommand, services],
+    [projectId, runCommand, services],
   );
 
   const undo = useCallback(
     (proposalId: string) =>
       runCommand(
-        (commandId) =>
+        (commandId, expectedRevision) =>
           services.splitReview.undoAdopt({
             commandId,
             projectId,
             proposalId,
-            expectedRevision: revision,
+            expectedRevision,
           }),
       ),
-    [projectId, revision, runCommand, services],
+    [projectId, runCommand, services],
   );
 
   const rename = useCallback(
     (chapterId: string, newTitle: string) =>
       runCommand(
-        (commandId) =>
+        (commandId, expectedRevision) =>
           services.chapterEdits.renameChapter({
             commandId,
             projectId,
             chapterId,
             newTitle,
-            expectedRevision: revision,
+            expectedRevision,
           }),
       ),
-    [projectId, revision, runCommand, services],
+    [projectId, runCommand, services],
   );
 
   const splitAt = useCallback(
     (chapterId: string, splitAtOffset: number) =>
       runCommand(
-        (commandId) =>
+        (commandId, expectedRevision) =>
           services.chapterEdits.splitChapter({
             commandId,
             projectId,
             chapterId,
             splitAtOffset,
-            expectedRevision: revision,
+            expectedRevision,
           }),
       ),
-    [projectId, revision, runCommand, services],
+    [projectId, runCommand, services],
   );
 
   const moveBoundary = useCallback(
     (chapterId: string, newEndOffset: number) =>
       runCommand(
-        (commandId) =>
+        (commandId, expectedRevision) =>
           services.chapterEdits.moveBoundary({
             commandId,
             projectId,
             chapterId,
             newEndOffset,
-            expectedRevision: revision,
+            expectedRevision,
           }),
       ),
-    [projectId, revision, runCommand, services],
+    [projectId, runCommand, services],
   );
 
   const remove = useCallback(
     (chapterId: string) =>
       runCommand(
-        (commandId) =>
+        (commandId, expectedRevision) =>
           services.chapterEdits.deleteChapter({
             commandId,
             projectId,
             chapterId,
-            expectedRevision: revision,
+            expectedRevision,
           }),
       ),
-    [projectId, revision, runCommand, services],
+    [projectId, runCommand, services],
   );
 
   return {

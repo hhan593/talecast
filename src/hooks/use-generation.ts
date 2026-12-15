@@ -10,8 +10,10 @@ export function useGeneration(projectId: string) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const activeJobRef = useRef<string | null>(null);
 
   const stopPolling = useCallback(() => {
+    activeJobRef.current = null;
     if (timer.current) {
       clearInterval(timer.current);
       timer.current = null;
@@ -23,9 +25,12 @@ export function useGeneration(projectId: string) {
   const poll = useCallback(
     async (jobId: string) => {
       const p = await services.generation.getProgress(jobId);
+      // 切到新任务后，上一任务的在途轮询可能晚到；不能覆盖当前任务，也不能停掉当前定时器
+      if (activeJobRef.current !== jobId) return;
       if (p) {
         setProgress((prev) =>
           prev &&
+          prev.jobId === p.jobId &&
           prev.status === p.status &&
           prev.progress === p.progress &&
           prev.totalSegments === p.totalSegments &&
@@ -42,6 +47,9 @@ export function useGeneration(projectId: string) {
   const watch = useCallback(
     (jobId: string) => {
       stopPolling();
+      activeJobRef.current = jobId;
+      // 切章/重试时先清空进度，避免新任务首个响应到达前 UI 仍显示旧任务状态
+      setProgress(null);
       void poll(jobId);
       timer.current = setInterval(() => void poll(jobId), 800);
     },
