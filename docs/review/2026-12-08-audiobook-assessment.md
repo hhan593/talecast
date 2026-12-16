@@ -115,22 +115,31 @@
 
 **已修**：`playChapter` / `loadAndPlay` 传章节标题与书名（`src/services/playback.ts:201`/`486`，队列项带 `title`/`artist`）；`playStandalone` 增加可选 `meta` 并透传，试听（首段/音色样例）也带锁屏元数据；适配器已实现 `onNextRequested`/`onPrevRequested` 并映射到段队列。
 
-### 🟠 A11 段级 seek 是唯一粒度，没有段内定位与拖动预览
+### ✅ A11 段级 seek 是唯一粒度，没有段内定位与拖动预览（已修）
 
 - 听书面板的 slider `value={segmentIndex}`，`onPreview={() => undefined}`（`src/components/workbench/reader-view.tsx:1253-1271`）。
 - `seekToSegment(index, offsetMs)` 其实已支持段内偏移（`src/services/playback.ts:426`），但没有任何调用方传非零值。
 
 后果：一章内无法精确定位；进度条语义是"第几段"而不是"播了多少"，与用户对播放器的直觉不符。
 
-**修法**：slider 改为按累计时长比例映射（需要 `AudioPlayer` 暴露 duration/position 查询，目前端口没有，见 A12）；至少给 `onPreview` 接上真正的快速定位。
+**已修**：新增纯函数模块 `src/domain/listening.ts`（比例归一、章内进度映射、段内字符位移、偏移 → 段下标、`m:ss` 格式化），并把它接进播放服务与 UI：
 
-### 🟠 A12 适配器端口能力过窄，把限制传导到业务层
+- `PlaybackState` 增加 `segmentPositionMs` / `segmentDurationMs` / `chapterProgress`；段加载后回读 `getDuration()` 存进队列项（时长未知时退化为段起点，不拿 0 除出 `Infinity`）。
+- 进度回调按「段偏移 + 段内字符位移」推进 `chapterProgress`，仅在数值变化时写状态（不每秒整树重渲）。
+- 新 `seekToChapterOffset(projectId, chapterId, offset)`：按章内字符偏移二分反查段下标，再用段时长把字符比例换算回毫秒，委托 `seekToSegment(index, offsetMs)`；队列不属于该章时返回 `queueInterrupted`。
+- 听书面板滑条改为章内进度条（拖动只更新预览标签，松手才提交定位），右侧显示"第 N/M 段 · 位置/时长"；`ReaderSlider` 拒绝父级夺权（在 ScrollView 内拖动不会被判成滚动）并放大触控区。
+
+残余：段内毫秒仍由「字符比例 × 段时长」估算而非逐字时间戳反查（真值需 A9 的 `synthesizeWithTimeline` 路径），误差在 1 字以内。
+
+### 🟠 A12 适配器端口能力过窄，把限制传导到业务层（部分已修）
 
 `AudioPlayer` 端口缺少 position / duration 查询；回调是单槽位（`progressCb` / `endCb` 会被后来者覆盖，`src/adapters/audio-track-player.ts:124-138`）；`PlaybackQueueEnded` 只在 `event.position > 0` 时触发（`src/adapters/audio-track-player.ts:55-62`）。
 
 后果：无法实现"整章进度条 / 剩余时长 / 段内 seek 展示"；任何新增订阅方都会挤掉已有回调；极短音频（position 恒为 0）可能不推进段。
 
 **修法**：端口补 `getPosition()` / `getDuration()`；回调改多订阅者集合；`end` 判定改为"队列结束事件 + 状态为 Ended"双条件。
+
+**已修**：音色切换热更新（A7）时补的 `getPosition()` / `getDuration()` 端口已被消费——A11 的段时长回读与章内进度都走它；`onProgress` / `onNextRequested` / `onPrevRequested` 已改多订阅者集合，`PlaybackQueueEnded` 已是双条件判定（v0.22.x，见 commit 历史）。
 
 ### 🟠 A13 段落偏移回定位可能漂移
 
@@ -257,7 +266,7 @@
 | 5 | 生成中播放 / 自动连播的显式状态与失败提示 | A4, A5 | 中，涉及状态机 |
 | 6 | 换音色影响面收敛 + 过期任务重试保护 | A7 | 中，涉及生成服务 |
 | 7 | 试听时间线 + 段落偏移持久化 + 硬切优化 | A9, A13, A14 | 中 |
-| 8 | 端口补 position/duration、多订阅者、锁屏元数据 | A10, A11, A12 | 中高，涉及原生适配器 |
+| 8 | ~~端口补 position/duration、多订阅者、锁屏元数据~~（A10/A12 端口与多订阅者已落地，A11 章内进度条与段内定位已修） | A10, A11, A12 | 中高，涉及原生适配器 |
 | 9 | 净化语义定案（展示映射 or 生成侧接入） | B1 | 高，需要产品决策 |
 | 10 | ~~组合根冒烟测试 + branded ID + lint 规则~~（B7 错误码化 + 关键接线守卫已落地，branded ID 与全链路冒烟待续） | B8, B7 | 低，但收益最大 |
 | 11 | 资源 GC、封面目录、预生成性能 | A15, A16, B3 | 低 |

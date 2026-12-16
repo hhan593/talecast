@@ -664,7 +664,16 @@ export default function ProjectWorkbenchScreen() {
                 : t('characters.rateFast')
         }
         onCycleAutoScroll={cycleAutoScroll}
-        onSeekSegment={(index) => void playback.seekToSegment(index)}
+        /* 章内收听进度（A11）：把 0..1 进度换成章内字符偏移区间，松手定位到段内 */
+        progressMin={current.chapter.startOffset}
+        progressMax={current.chapter.endOffset}
+        progressValue={Math.round(
+          current.chapter.startOffset +
+            playback.state.chapterProgress * (current.chapter.endOffset - current.chapter.startOffset),
+        )}
+        onSeekProgress={(offset) => void playback.seekToChapterOffset(current.chapter.id, offset)}
+        segmentPositionMs={playback.state.segmentPositionMs}
+        segmentDurationMs={playback.state.segmentDurationMs}
         onScrollTap={toggleAutoScrollPause}
         annotations={annotationRanges}
         wordHighlight={

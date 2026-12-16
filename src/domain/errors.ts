@@ -414,6 +414,16 @@ export const ERRORS = {
   // ---- 播放（playback）----
   noAudioSegments: { code: 'invalid', zh: '本章没有可用音频段', en: 'No usable audio segments for this chapter' },
   noQueue: { code: 'invalid', zh: '当前没有播放队列', en: 'No playback queue' },
+  queueInterrupted: {
+    code: 'invalid',
+    zh: '播放队列已更换，请重新开始播放',
+    en: 'The playback queue changed — please start playback again',
+  },
+  seekNotReady: {
+    code: 'invalid',
+    zh: '目标位置音频尚未就绪，请稍后再试',
+    en: 'Audio at that position is not ready yet — please retry',
+  },
   sleepRange: { code: 'invalid', zh: '定时时长需为 1-240 分钟', en: 'Sleep timer must be 1-240 minutes' },
   rateRange: { code: 'invalid', zh: '倍速超出支持范围', en: 'Rate is out of the supported range' },
   audioWaitFailed: {

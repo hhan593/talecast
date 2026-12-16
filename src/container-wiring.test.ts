@@ -43,4 +43,16 @@ describe('组合根与 UI 接线守卫（B8）', () => {
     const hook = await readSource('src/hooks/use-generation.ts');
     expect(hook).toContain('playStandalone(result.value.filePath, meta)');
   });
+
+  it('听书面板接章内进度条（A11）', async () => {
+    const workbench = await readSource('app/project/[id]/index.tsx');
+    // 进度条按章内字符偏移定位：值/范围来自章节偏移，松手走 seekToChapterOffset
+    expect(workbench).toMatch(/progressMin={current\.chapter\.startOffset}/);
+    expect(workbench).toMatch(/progressMax={current\.chapter\.endOffset}/);
+    expect(workbench).toMatch(/onSeekProgress={\(offset\) => void playback\.seekToChapterOffset\(/);
+    const view = await readSource('src/components/workbench/reader-view.tsx');
+    expect(view).toContain('props.onSeekProgress(props.progressMin + offset)');
+    const hook = await readSource('src/hooks/use-playback.ts');
+    expect(hook).toContain('services.playback.seekToChapterOffset(projectId, chapterId, offset)');
+  });
 });
