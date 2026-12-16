@@ -26,7 +26,7 @@ TaleCast 是在移动端对这些创意的**全新实现**：不复用 CastGlean
 
 本轮为存储资源回收补丁：删除书籍后按剩余任务段引用集合回收不再使用的 `audio/*.mp3` 与伴生 `*.words.json`，回收失败不回滚删书结果；原生启动恢复阶段也执行一次孤儿音频回收，覆盖历史遗留。同时升级 vitest 至 5.1.2，并关闭与 Expo SDK 58 版本钉死冲突的 Dependabot PR。上一版 v0.22.3 完成段级拖动预览与断点续听 ordinal 定位修复。
 
-质量门（本地 + CI 双重执行）：`pnpm typecheck` 0 错误；`pnpm test` 310 项全绿（43 个测试文件）；`src/architecture.test.ts` 6 条守卫（4 条依赖方向 + 1 条版本同步〔本地含 gradle〕+ 1 条原生补丁保留）；`pnpm lint` 0 错误（警告不阻塞门禁）。[CI](.github/workflows/ci.yml) 在 push/PR 上跑 typecheck + test + lint，[release.yml](.github/workflows/release.yml) 在 tag 上构建并发布 APK（版本号与 `android.versionCode` 由 tag 注入，并由守卫测试核对；`android/` 不入仓，本地 prebuild 后再核对 gradle）。
+质量门（本地 + CI 双重执行）：`pnpm typecheck` 0 错误；`pnpm test` 312 项全绿（43 个测试文件）；`src/architecture.test.ts` 6 条守卫（4 条依赖方向 + 1 条版本同步〔本地含 gradle〕+ 1 条原生补丁保留）+ `src/container-wiring.test.ts` 接线守卫（组合根注入 / 导出参数 / 锁屏元数据）；`pnpm lint` 0 错误（警告不阻塞门禁）。[CI](.github/workflows/ci.yml) 在 push/PR 上跑 typecheck + test + lint，[release.yml](.github/workflows/release.yml) 在 tag 上构建并发布 APK（版本号与 `android.versionCode` 由 tag 注入，并由守卫测试核对；`android/` 不入仓，本地 prebuild 后再核对 gradle）。
 
 ### 功能里程碑
 

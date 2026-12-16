@@ -1,7 +1,7 @@
 import { EDGE_TTS_PROVIDER } from '@/domain/contracts';
 import { fallbackVoices } from '@/domain/edge-voices';
 import type { TtsGateway, VoiceRecordRepository } from '@/domain/ports';
-import { errorMessage, err, ok, type Result } from '@/domain/result';
+import { errError, errorMessage, ok, type Result } from '@/domain/result';
 import type { VoiceRecord } from '@/domain/types';
 
 export interface VoicesDeps {
@@ -27,7 +27,7 @@ export function createVoicesService(deps: VoicesDeps) {
         );
         return ok({ count: voices.length });
       } catch (error) {
-        return err('network', `音色列表获取失败：${errorMessage(error)}`);
+        return errError('voiceListFailed', { reason: errorMessage(error) });
       }
     },
 

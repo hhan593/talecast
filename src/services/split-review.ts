@@ -13,7 +13,7 @@ import type {
   SourceFileStore,
   SplitProposalRepository,
 } from '@/domain/ports';
-import { errError, err, ok, type Result } from '@/domain/result';
+import { errError, ok, type Result } from '@/domain/result';
 
 
 export interface SplitReviewDeps {
@@ -85,7 +85,7 @@ export function createSplitReviewService(deps: SplitReviewDeps) {
           return errError('proposalMissing');
         }
         const guardError = assertAdoptable(proposal.status, project.revision, command.expectedRevision);
-        if (guardError) return err('conflict', guardError);
+        if (guardError) return errError(guardError);
 
         const drafts = JSON.parse(proposal.payloadJson) as ChapterDraft[];
         // 撤销语义：回到"采用时点"的目录（采用与提出候选之间的编辑也被保留）
@@ -119,7 +119,7 @@ export function createSplitReviewService(deps: SplitReviewDeps) {
           return errError('proposalMissing');
         }
         const guardError = assertUndoable(proposal.status, project.revision, command.expectedRevision);
-        if (guardError) return err('conflict', guardError);
+        if (guardError) return errError(guardError);
 
         const previous = JSON.parse(proposal.previousJson) as ChapterDraft[];
         await deps.libraryRepository.replaceChapters(

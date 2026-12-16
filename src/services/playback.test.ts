@@ -440,6 +440,12 @@ describe('issue #28/#37 渐弱竞态与状态清理', () => {
     });
   });
 
+  it('试听也带锁屏元数据（A10）：playStandalone 透传 title/artist', async () => {
+    const s = await setupWithGeneratedChapter();
+    await s.playback.playStandalone('standalone://preview', { title: '试听 · 晓晓', artist: '示例' });
+    expect(s.audioPlayer.loadedMeta.at(-1)).toEqual({ title: '试听 · 晓晓', artist: '示例' });
+  });
+
   it('pause() 在途期间开播新章：旧链恢复播放且不覆盖状态（issue #28）', async () => {
     class DelayedPausePlayer extends FakeAudioPlayer {
       public pauseGate: (() => void) | null = null;

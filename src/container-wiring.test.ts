@@ -35,4 +35,12 @@ describe('组合根与 UI 接线守卫（B8）', () => {
     const source = await readSource('src/services/export.ts');
     expect(source).toContain('listJobsByChapter(projectId, chapterId)');
   });
+
+  it('试听入口传锁屏元数据（A10）', async () => {
+    const workbench = await readSource('app/project/[id]/index.tsx');
+    expect(workbench).toMatch(/generation\.preview\([\s\S]*?{ title:[\s\S]*?artist: project\?\.title/);
+    expect(workbench).toMatch(/generation\.previewVoice\([\s\S]*?artist: project\?\.title/);
+    const hook = await readSource('src/hooks/use-generation.ts');
+    expect(hook).toContain('playStandalone(result.value.filePath, meta)');
+  });
 });

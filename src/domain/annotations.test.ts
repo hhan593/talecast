@@ -10,16 +10,16 @@ import {
 
 describe('v0.12.0 划线与笔记（domain）', () => {
   it('区间校验：非法/超长/越界拒绝', () => {
-    expect(assertAnnotationSpan(10, 5, 100)).toContain('无效');
-    expect(assertAnnotationSpan(-1, 10, 100)).toContain('无效');
-    expect(assertAnnotationSpan(10, 10 + 2001, 9999)).toContain('最长');
-    expect(assertAnnotationSpan(10, 500, 400)).toContain('章节范围');
+    expect(assertAnnotationSpan(10, 5, 100)).toBe('annotationSpanInvalid');
+    expect(assertAnnotationSpan(-1, 10, 100)).toBe('annotationSpanInvalid');
+    expect(assertAnnotationSpan(10, 10 + 2001, 9999)).toBe('annotationSpanTooLong');
+    expect(assertAnnotationSpan(10, 500, 400)).toBe('annotationSpanOutOfRange');
     expect(assertAnnotationSpan(10, 20, 100)).toBeNull();
   });
 
   it('笔记长度校验', () => {
     expect(assertAnnotationNote('好句')).toBeNull();
-    expect(assertAnnotationNote('长'.repeat(2001))).toContain('最长');
+    expect(assertAnnotationNote('长'.repeat(2001))).toBe('annotationNoteTooLong');
   });
 
   it('摘录：划线原文 + 前后上下文（空白折叠）', () => {

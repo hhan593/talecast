@@ -4,7 +4,7 @@ import type {
   ProjectRepository,
   ReadingStateRepository,
   SettingsRepository } from '@/domain/ports';
-import { errError, errorMessage, err, ok, type Result } from '@/domain/result';
+import { errError, errorMessage, errorText, ok, type Result } from '@/domain/result';
 import type { GenerationJobRecord } from '@/domain/types';
 import type { GenerationService } from '@/services/generation';
 
@@ -360,7 +360,7 @@ export function createPlaybackService(deps: PlaybackDeps) {
     if (!nextChapter) return;
     const played = await playChapter(projectId, nextChapter.id, 0);
     if (!played.ok) {
-      setState({ error: `自动连播下一章失败：${played.error.message}` });
+      setState({ error: errorText('autoNextFailed', { reason: played.error.message }) });
     }
   }
 
@@ -396,7 +396,7 @@ export function createPlaybackService(deps: PlaybackDeps) {
       queueOffsets: queue.map((item) => item.startOffset),
       error: null });
     const loaded = await loadAndPlay(startIndex, startOffsetMs);
-    if (!loaded.ok) return err(loaded.error.code, loaded.error.message);
+    if (!loaded.ok) return loaded;
     void deps.generationService?.pregenUpcomingChapters(projectId, chapterId);
     return ok({ segmentCount: queue.length });
   }
@@ -498,7 +498,7 @@ export function createPlaybackService(deps: PlaybackDeps) {
     /**
      * 单文件播放（试听场景）：停掉段队列，独占音频设备。
      */
-    async playStandalone(uri: string): Promise<Result<null>> {
+    async playStandalone(uri: string, meta?: { title?: string; artist?: string }): Promise<Result<null>> {
       // 试听同样独占音频设备：先失效旧渐弱链（issue #28）
       invalidateFadeForNewPlayback();
       playbackEpoch += 1;
@@ -513,7 +513,7 @@ export function createPlaybackService(deps: PlaybackDeps) {
         segmentStartOffset: null,
         queueOffsets: [] });
       try {
-        await deps.audioPlayer.load(uri);
+        await deps.audioPlayer.load(uri, meta);
         await applyPlayerSettings();
         await deps.audioPlayer.play();
         return ok(null);

@@ -3,6 +3,7 @@
  * 候选而非直改：正则产出 ChapterDraft[] 形成候选，审阅采用才写正式章节；
  * 采用/撤销走显式命令（幂等回执 + revision 推进），撤销只回退目录不改来源。
  */
+import type { ErrorKey } from './errors';
 
 export interface ChapterHeading {
   /** 解码文本中的行号（0 起） */
@@ -124,9 +125,9 @@ export function assertAdoptable(
   status: ProposalStatus,
   currentRevision: number,
   expectedRevision: number,
-): string | null {
-  if (status !== 'pending') return '该候选已被采用或撤销';
-  if (currentRevision !== expectedRevision) return '书籍已被其他操作修改，请刷新后重试';
+): ErrorKey | null {
+  if (status !== 'pending') return 'proposalNotPending';
+  if (currentRevision !== expectedRevision) return 'revisionConflict';
   return null;
 }
 
@@ -134,8 +135,8 @@ export function assertUndoable(
   status: ProposalStatus,
   currentRevision: number,
   expectedRevision: number,
-): string | null {
-  if (status !== 'adopted') return '只有已采用的候选才能撤销';
-  if (currentRevision !== expectedRevision) return '书籍已被其他操作修改，请刷新后重试';
+): ErrorKey | null {
+  if (status !== 'adopted') return 'proposalNotAdopted';
+  if (currentRevision !== expectedRevision) return 'revisionConflict';
   return null;
 }

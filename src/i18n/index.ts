@@ -303,6 +303,7 @@ const zh = {
   'characters.unbound': '未绑定',
   'characters.deleteConfirm': '删除未确认的角色候选「{name}」？',
   'characters.missing': '角色不存在或已被删除',
+  'characters.noProfile': '（无描述）',
   'characters.confirmedProtected': '已确认 · 人工保护中',
   'characters.unconfirmedCandidate': '未确认候选',
   'characters.voiceBinding': '音色绑定',
@@ -374,6 +375,7 @@ const zh = {
   'voices.refreshing': '刷新中…',
   'voices.refresh': '从 Edge 服务刷新音色列表',
   'voices.preview': '试听',
+  'voices.previewTitle': '试听 · {voice}',
   'voices.empty': '没有匹配的音色。点上方「刷新音色列表」从服务拉取；系统已内置常用中文音色，离线也可用。',
 } as const;
 
@@ -664,6 +666,7 @@ const en: Partial<Record<StringKey, string>> = {
   'characters.unbound': 'Not bound',
   'characters.deleteConfirm': 'Delete unconfirmed candidate "{name}"?',
   'characters.missing': 'Character not found or deleted',
+  'characters.noProfile': '(No description)',
   'characters.confirmedProtected': 'Confirmed · protected',
   'characters.unconfirmedCandidate': 'Unconfirmed candidate',
   'characters.voiceBinding': 'Voice binding',
@@ -732,6 +735,7 @@ const en: Partial<Record<StringKey, string>> = {
   'voices.refreshing': 'Refreshing…',
   'voices.refresh': 'Refresh voices from Edge',
   'voices.preview': 'Preview',
+  'voices.previewTitle': 'Preview · {voice}',
   'voices.empty': 'No matching voice. Tap refresh to fetch the latest list; common Chinese voices are bundled and work offline.',
 };
 

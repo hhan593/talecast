@@ -2,6 +2,7 @@ import { fetch } from 'expo/fetch';
 
 import { createSseParser } from './parse-sse';
 import { LLM_API_KEY, LLM_ENDPOINT_KEY, LLM_MODEL_KEY } from '@/domain/contracts';
+import { CommandFailure } from '@/domain/errors';
 import type { KeyStore, LlmGateway, SettingsRepository } from '@/domain/ports';
 import { LlmNotConfiguredError } from '@/domain/result';
 
@@ -50,10 +51,10 @@ export function createOpenAiCompatibleLlmGateway(deps: {
         signal: input.signal,
       });
       if (!response.ok) {
-        throw new Error(`LLM 请求失败：HTTP ${response.status}`);
+        throw new CommandFailure('llmHttpFailed', { status: String(response.status) });
       }
       if (!response.body) {
-        throw new Error('LLM 响应缺少可读流');
+        throw new CommandFailure('llmNoStream');
       }
 
       let assembled = '';
@@ -77,7 +78,7 @@ export function createOpenAiCompatibleLlmGateway(deps: {
         parser.push(decoder.decode(value, { stream: true }));
       }
       parser.push(decoder.decode());
-      if (assembled.length === 0) throw new Error('LLM 未返回内容');
+      if (assembled.length === 0) throw new CommandFailure('llmEmptyResponse');
       return assembled;
     },
   };

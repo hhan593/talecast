@@ -105,12 +105,12 @@ describe('采用/撤销守卫', () => {
   const base = { currentRevision: 3, expectedRevision: 3 };
   it('pending 且修订匹配才可采用', () => {
     expect(assertAdoptable('pending', base.currentRevision, base.expectedRevision)).toBeNull();
-    expect(assertAdoptable('adopted', base.currentRevision, base.expectedRevision)).toMatch(/已被采用或撤销/);
-    expect(assertAdoptable('pending', 4, 3)).toMatch(/已被其他操作修改/);
+    expect(assertAdoptable('adopted', base.currentRevision, base.expectedRevision)).toBe('proposalNotPending');
+    expect(assertAdoptable('pending', 4, 3)).toBe('revisionConflict');
   });
   it('只有 adopted 才可撤销', () => {
     expect(assertUndoable('adopted', base.currentRevision, base.expectedRevision)).toBeNull();
-    expect(assertUndoable('pending', base.currentRevision, base.expectedRevision)).toMatch(/只有已采用/);
-    expect(assertUndoable('withdrawn', base.currentRevision, base.expectedRevision)).toMatch(/只有已采用/);
+    expect(assertUndoable('pending', base.currentRevision, base.expectedRevision)).toBe('proposalNotAdopted');
+    expect(assertUndoable('withdrawn', base.currentRevision, base.expectedRevision)).toBe('proposalNotAdopted');
   });
 });

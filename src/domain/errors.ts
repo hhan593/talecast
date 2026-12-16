@@ -3,6 +3,8 @@
  * 键由各服务以 errError('<key>') 引用；i18n 覆盖测试（errors.test.ts）
  * 保证每个键 zh/en 齐备且唯一。模板条目以函数承载参数插值。
  */
+import { getLocale } from '@/i18n';
+
 import type { CommandErrorCode } from './result';
 
 type ErrorText = string | ((params: Record<string, string>) => string);
@@ -28,6 +30,84 @@ export const ERRORS = {
     en: (p: Record<string, string>) => `Download failed: ${p.reason}`,
   },
   emptyFile: { code: 'invalid', zh: '文件内容为空', en: 'File content is empty' },
+  mobiParseFailed: {
+    code: 'invalid',
+    zh: (p: Record<string, string>) => `MOBI 解析失败：${p.reason}`,
+    en: (p: Record<string, string>) => `MOBI parse failed: ${p.reason}`,
+  },
+  epubParseFailed: {
+    code: 'invalid',
+    zh: (p: Record<string, string>) => `EPUB 解析失败：${p.reason}`,
+    en: (p: Record<string, string>) => `EPUB parse failed: ${p.reason}`,
+  },
+  importWriteFailed: {
+    code: 'storage',
+    zh: (p: Record<string, string>) => `导入写入失败：${p.reason}`,
+    en: (p: Record<string, string>) => `Import write failed: ${p.reason}`,
+  },
+  // ---- MOBI/AZW3 解析细节（domain/mobi 抛 CommandFailure）----
+  mobiNotPalmDb: { code: 'invalid', zh: '文件过小，不是 PalmDB 格式', en: 'File is too small to be a PalmDB' },
+  mobiRecordCountBad: { code: 'invalid', zh: 'PalmDB 记录数异常', en: 'PalmDB record count is abnormal' },
+  mobiRecordTableCorrupt: { code: 'invalid', zh: 'PalmDB 记录表损坏', en: 'PalmDB record table is corrupt' },
+  mobiRecordBoundsBad: { code: 'invalid', zh: 'PalmDB 记录边界异常', en: 'PalmDB record bounds are abnormal' },
+  palmdocHeaderCorrupt: { code: 'invalid', zh: 'PalmDOC 头损坏', en: 'PalmDOC header is corrupt' },
+  mobiEncrypted: {
+    code: 'invalid',
+    zh: '该 MOBI 文件已加密，暂不支持',
+    en: 'This MOBI file is encrypted — not supported yet',
+  },
+  mobiTextLengthBad: {
+    code: 'invalid',
+    zh: 'MOBI 声明的正文长度异常（疑似损坏文件），已中止解析',
+    en: 'MOBI declares an abnormal text length (file likely corrupt) — parsing aborted',
+  },
+  mobiHuffUnsupported: {
+    code: 'invalid',
+    zh: '该 MOBI 使用 HUFF/CDIC 压缩，暂不支持',
+    en: 'This MOBI uses HUFF/CDIC compression — not supported yet',
+  },
+  mobiNoText: {
+    code: 'invalid',
+    zh: 'MOBI 内没有可提取的文本内容',
+    en: 'No extractable text inside this MOBI',
+  },
+  // ---- EPUB 解析细节（domain/epub 与 adapters/epub 抛 CommandFailure）----
+  epubMissingOpf: { code: 'invalid', zh: 'container.xml 缺少 OPF 路径', en: 'container.xml has no OPF path' },
+  epubOpfInvalid: {
+    code: 'invalid',
+    zh: 'OPF 解析失败：缺少标题或 spine',
+    en: 'OPF parse failed: missing title or spine',
+  },
+  epubEntryTooLarge: {
+    code: 'invalid',
+    zh: (p: Record<string, string>) => `EPUB 单文件解压体积异常（${p.path}），已中止导入`,
+    en: (p: Record<string, string>) => `EPUB entry decompresses to an abnormal size (${p.path}) — import aborted`,
+  },
+  epubTotalTooLarge: {
+    code: 'invalid',
+    zh: 'EPUB 总解压体积超出上限，疑似异常文件，已中止导入',
+    en: 'EPUB total decompressed size exceeds the cap — file looks abnormal, import aborted',
+  },
+  epubNoText: {
+    code: 'invalid',
+    zh: 'EPUB 内没有可提取的文本内容',
+    en: 'No extractable text inside this EPUB',
+  },
+  epubEntriesTooMany: {
+    code: 'invalid',
+    zh: 'EPUB 条目数超出上限，疑似异常文件',
+    en: 'EPUB has more entries than the cap allows — file looks abnormal',
+  },
+  epubArchiveTooLarge: {
+    code: 'invalid',
+    zh: 'EPUB 总解压体积超出上限，疑似异常文件',
+    en: 'EPUB total decompressed size exceeds the cap — file looks abnormal',
+  },
+  epubEntryMissing: {
+    code: 'invalid',
+    zh: (p: Record<string, string>) => `EPUB 内缺少文件：${p.path}`,
+    en: (p: Record<string, string>) => `File missing inside the EPUB: ${p.path}`,
+  },
   fileTooLarge: {
     code: 'invalid',
     zh: (p: Record<string, string>) => `文件超出首版 16MB 上限（当前 ${p.size}MB），请拆分后导入`,
@@ -43,6 +123,16 @@ export const ERRORS = {
   noText: { code: 'invalid', zh: '还没有导入文本，先导入 TXT', en: 'No text imported yet — import a TXT first' },
   bookMissing: { code: 'not_found', zh: '书籍不存在', en: 'Book not found' },
   proposalMissing: { code: 'not_found', zh: '候选不存在', en: 'Proposal not found' },
+  proposalNotPending: {
+    code: 'conflict',
+    zh: '该候选已被采用或撤销',
+    en: 'This proposal was already applied or withdrawn',
+  },
+  proposalNotAdopted: {
+    code: 'conflict',
+    zh: '只有已采用的候选才能撤销',
+    en: 'Only an applied proposal can be reverted',
+  },
   revisionConflict: {
     code: 'conflict',
     zh: '书籍已被其他操作修改，请刷新后重试',
@@ -58,8 +148,112 @@ export const ERRORS = {
     zh: '当前存储不支持标签',
     en: 'Tags are not supported by the current storage',
   },
+  editLastChapterFixed: {
+    code: 'invalid',
+    zh: '末章收尾固定，不能调整边界',
+    en: 'The last chapter closes the book — its boundary cannot be moved',
+  },
+  editBoundaryOutOfRange: {
+    code: 'invalid',
+    zh: '边界必须落在本章与下一章之间',
+    en: 'The boundary must fall between this chapter and the next',
+  },
+  editSplitOutOfRange: {
+    code: 'invalid',
+    zh: '切分点必须落在章节内部',
+    en: 'The split point must fall inside this chapter',
+  },
+  editLastChapterRemaining: {
+    code: 'invalid',
+    zh: '至少保留一个章节；如需整本重分请使用重新分章',
+    en: 'At least one chapter must remain — use re-split to rebuild the whole book',
+  },
+  chapterEditFailed: {
+    code: 'storage',
+    zh: (p: Record<string, string>) => `章节编辑失败：${p.reason}`,
+    en: (p: Record<string, string>) => `Chapter edit failed: ${p.reason}`,
+  },
+  projectCreateFailed: {
+    code: 'storage',
+    zh: (p: Record<string, string>) => `创建书籍失败：${p.reason}`,
+    en: (p: Record<string, string>) => `Could not create the book: ${p.reason}`,
+  },
+  projectTagsFailed: {
+    code: 'storage',
+    zh: (p: Record<string, string>) => `标签更新失败：${p.reason}`,
+    en: (p: Record<string, string>) => `Could not update tags: ${p.reason}`,
+  },
+  projectDeleteFailed: {
+    code: 'storage',
+    zh: (p: Record<string, string>) => `删除书籍失败：${p.reason}`,
+    en: (p: Record<string, string>) => `Could not delete the book: ${p.reason}`,
+  },
+  // ---- URL 导入 SSRF 守卫（url-guard → source-url）----
+  urlHostMissing: { code: 'invalid', zh: '缺少主机名', en: 'Host is missing' },
+  urlProtocolUnsupported: {
+    code: 'invalid',
+    zh: '仅支持 http/https 链接',
+    en: 'Only http/https links are supported',
+  },
+  urlCredentialsUnsupported: {
+    code: 'invalid',
+    zh: '不支持带用户名密码的链接',
+    en: 'Links with embedded credentials are not supported',
+  },
+  urlLoopbackBlocked: { code: 'invalid', zh: '不允许访问本机地址', en: 'Localhost addresses are not allowed' },
+  urlPrivateDomainBlocked: { code: 'invalid', zh: '不允许访问内网域名', en: 'Internal domains are not allowed' },
+  urlPrivateAddressBlocked: {
+    code: 'invalid',
+    zh: '不允许访问私网/保留地址',
+    en: 'Private/reserved addresses are not allowed',
+  },
+  urlNumericAddressUnsupported: {
+    code: 'invalid',
+    zh: '不允许访问数字形式的地址',
+    en: 'Numeric-only host addresses are not allowed',
+  },
+  urlHexAddressUnsupported: {
+    code: 'invalid',
+    zh: '不允许访问十六进制形式的地址',
+    en: 'Hex-form host addresses are not allowed',
+  },
+  urlShortAddressUnsupported: {
+    code: 'invalid',
+    zh: '不允许访问缩写形式的地址',
+    en: 'Abbreviated host addresses are not allowed',
+  },
+  urlDnsPrivateBlocked: {
+    code: 'invalid',
+    zh: '域名解析到私网地址，已拦截',
+    en: 'Host resolved to a private address — blocked',
+  },
   // ---- 标注 / 搜索 / 阅读（annotations / search / reading）----
   chapterMissing: { code: 'not_found', zh: '章节不存在', en: 'Chapter not found' },
+  annotationSpanInteger: {
+    code: 'invalid',
+    zh: '划线区间必须是整数偏移',
+    en: 'Underline offsets must be integers',
+  },
+  annotationSpanInvalid: {
+    code: 'invalid',
+    zh: '划线区间无效（需 start < end）',
+    en: 'Invalid underline range (start must be < end)',
+  },
+  annotationSpanTooLong: {
+    code: 'invalid',
+    zh: (p: Record<string, string>) => `划线最长 ${p.max} 字，请分段划线`,
+    en: (p: Record<string, string>) => `An underline can span at most ${p.max} characters — split it`,
+  },
+  annotationSpanOutOfRange: {
+    code: 'invalid',
+    zh: '划线超出章节范围',
+    en: 'The underline extends past the chapter',
+  },
+  annotationNoteTooLong: {
+    code: 'invalid',
+    zh: (p: Record<string, string>) => `笔记最长 ${p.max} 字`,
+    en: (p: Record<string, string>) => `A note can hold at most ${p.max} characters`,
+  },
   noSource: { code: 'invalid', zh: '书籍还没有导入来源', en: 'No text source imported for this book' },
   queryEmpty: { code: 'invalid', zh: '搜索词不能为空', en: 'Search query is empty' },
   // ---- 角色 / 绑定（characters / bindings）----
@@ -85,6 +279,51 @@ export const ERRORS = {
     zh: '只有人工确认过的角色才能绑定音色',
     en: 'Only manually confirmed characters can bind a voice',
   },
+  voiceBindingMissing: {
+    code: 'busy',
+    zh: '本章尚未绑定音色，请先在角色中心绑定',
+    en: 'No voice is bound for this chapter — bind one in the character hub first',
+  },
+  voiceBindingParamsMissing: {
+    code: 'invalid',
+    zh: '请先绑定音色，再调节参数',
+    en: 'Bind a voice before tuning its parameters',
+  },
+  voiceListFailed: {
+    code: 'network',
+    zh: (p: Record<string, string>) => `音色列表获取失败：${p.reason}`,
+    en: (p: Record<string, string>) => `Could not fetch the voice list: ${p.reason}`,
+  },
+  bindingWriteFailed: {
+    code: 'storage',
+    zh: (p: Record<string, string>) => `绑定写入失败：${p.reason}`,
+    en: (p: Record<string, string>) => `Could not save the voice binding: ${p.reason}`,
+  },
+  characterParseFailed: {
+    code: 'invalid',
+    zh: (p: Record<string, string>) => `角色抽取结果解析失败：${p.reason}`,
+    en: (p: Record<string, string>) => `Could not parse the character extraction result: ${p.reason}`,
+  },
+  characterJsonUnparsable: {
+    code: 'invalid',
+    zh: '模型未返回可解析的 JSON',
+    en: 'Model did not return parsable JSON',
+  },
+  llmHttpFailed: {
+    code: 'network',
+    zh: (p: Record<string, string>) => `文本模型请求失败：HTTP ${p.status}`,
+    en: (p: Record<string, string>) => `Text model request failed: HTTP ${p.status}`,
+  },
+  llmNoStream: {
+    code: 'network',
+    zh: '文本模型响应缺少可读流',
+    en: 'Text model response has no readable stream',
+  },
+  llmEmptyResponse: {
+    code: 'network',
+    zh: '文本模型没有返回内容',
+    en: 'Text model returned no content',
+  },
   // ---- 助手 / 导出（assistant / export）----
   scopeInvalid: {
     code: 'invalid',
@@ -96,6 +335,16 @@ export const ERRORS = {
     code: 'invalid',
     zh: '本章还没有已完成的生成音频，请先点"生成本章"',
     en: 'No finished audio for this chapter yet — tap "Generate chapter" first',
+  },
+  llmNotConfigured: {
+    code: 'invalid',
+    zh: '未配置文本模型：请到 设置 → 服务连接 填写端点、模型与密钥',
+    en: 'Text model not configured — fill in endpoint, model and key under Settings → Service',
+  },
+  llmFailed: {
+    code: 'network',
+    zh: (p: Record<string, string>) => `文本模型调用失败：${p.reason}`,
+    en: (p: Record<string, string>) => `Text model call failed: ${p.reason}`,
   },
   exportFailed: {
     code: 'storage',
@@ -132,6 +381,20 @@ export const ERRORS = {
   },
   jobFinished: { code: 'busy', zh: '任务已结束，无需取消', en: 'Job already finished — nothing to cancel' },
   chapterEmpty: { code: 'invalid', zh: '本章内容为空', en: 'Chapter content is empty' },
+  jobCancelledPartial: {
+    code: 'busy',
+    zh: (p: Record<string, string>) =>
+      `已取消：完成 ${p.progress}/${p.total} 段，已完成段保留，可重试续跑`,
+    en: (p: Record<string, string>) =>
+      `Cancelled: ${p.progress}/${p.total} segments finished and kept — retry to continue`,
+  },
+  segmentFailedPartial: {
+    code: 'network',
+    zh: (p: Record<string, string>) =>
+      `第 ${p.ordinal} 段合成失败：${p.reason}（已完成 ${p.progress}/${p.total} 段已保留，重试只补缺失段）`,
+    en: (p: Record<string, string>) =>
+      `Segment ${p.ordinal} failed: ${p.reason} (${p.progress}/${p.total} segments kept — retry fills the rest)`,
+  },
   previewFailed: {
     code: 'network',
     zh: (p: Record<string, string>) => `试听合成失败：${p.reason}`,
@@ -157,6 +420,11 @@ export const ERRORS = {
     code: 'network',
     zh: '等待音频生成超时或生成失败，请重试',
     en: 'Timed out waiting for audio generation — please retry',
+  },
+  autoNextFailed: {
+    code: 'network',
+    zh: (p: Record<string, string>) => `自动连播下一章失败：${p.reason}`,
+    en: (p: Record<string, string>) => `Could not auto-play the next chapter: ${p.reason}`,
   },
   playbackFailed: {
     code: 'network',
@@ -209,3 +477,24 @@ export const ERRORS = {
 } as const;
 
 export type ErrorKey = keyof typeof ERRORS;
+
+/** 按**当前界面语言**解析错误文案；创建即显示，误差可忽略（issue #82 取舍） */
+export function errorText(key: keyof typeof ERRORS, params?: Record<string, string>): string {
+  const entry = ERRORS[key];
+  const template = getLocale() === 'en' ? entry.en : entry.zh;
+  return typeof template === 'function' ? template(params ?? {}) : template;
+}
+
+/**
+ * 跨层错误载体：domain/services 抛出或返回时只带「键 + 参数」，
+ * 由上层服务用 errError/errorText 落地文案——避免中文散落各处（B7）。
+ */
+export class CommandFailure extends Error {
+  constructor(
+    readonly key: keyof typeof ERRORS,
+    readonly params?: Record<string, string>,
+  ) {
+    super(errorText(key, params));
+    this.name = 'CommandFailure';
+  }
+}

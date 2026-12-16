@@ -4,6 +4,7 @@
  * 纯函数 + 测试 round-trip（自研 compress 按规范反向生成样本）。
  * AZW3（KF8）与 MOBI6 共享 text records 结构：按 MOBI 头 text record 范围提取；解析失败抛明确错误。
  */
+import { CommandFailure } from './errors';
 
 export interface MobiChapter {
   title: string;
@@ -20,21 +21,21 @@ export interface MobiParseResult {
 
 /** PalmDB 记录切分：78B 头 + 记录偏移表 */
 export function splitPalmDbRecords(bytes: Uint8Array): Uint8Array[] {
-  if (bytes.length < 78) throw new Error('文件过小，不是 PalmDB 格式');
+  if (bytes.length < 78) throw new CommandFailure('mobiNotPalmDb');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const numRecords = view.getUint16(76);
-  if (numRecords === 0 || numRecords > 8192) throw new Error('PalmDB 记录数异常');
+  if (numRecords === 0 || numRecords > 8192) throw new CommandFailure('mobiRecordCountBad');
   const offsets: number[] = [];
   for (let i = 0; i < numRecords; i++) {
     const entry = 78 + i * 8;
-    if (entry + 4 > bytes.length) throw new Error('PalmDB 记录表损坏');
+    if (entry + 4 > bytes.length) throw new CommandFailure('mobiRecordTableCorrupt');
     offsets.push(view.getUint32(entry));
   }
   const records: Uint8Array[] = [];
   for (let i = 0; i < numRecords; i++) {
     const start = offsets[i];
     const end = i + 1 < numRecords ? offsets[i + 1] : bytes.length;
-    if (start > end || end > bytes.length) throw new Error('PalmDB 记录边界异常');
+    if (start > end || end > bytes.length) throw new CommandFailure('mobiRecordBoundsBad');
     records.push(bytes.subarray(start, end));
   }
   return records;
@@ -49,15 +50,15 @@ export interface MobiHeader {
 }
 
 export function parseMobiHeader(record0: Uint8Array): MobiHeader {
-  if (record0.length < 16) throw new Error('PalmDOC 头损坏');
+  if (record0.length < 16) throw new CommandFailure('palmdocHeaderCorrupt');
   const view = new DataView(record0.buffer, record0.byteOffset, record0.byteLength);
   const compression = view.getUint16(0);
   const textLength = view.getUint32(4);
   const textRecordCount = view.getUint16(8);
   const encryption = view.getUint16(12);
-  if (encryption !== 0) throw new Error('该 MOBI 文件已加密，暂不支持');
+  if (encryption !== 0) throw new CommandFailure('mobiEncrypted');
   if (textLength > MAX_MOBI_TEXT_LENGTH) {
-    throw new Error('MOBI 声明的正文长度异常（疑似损坏文件），已中止解析');
+    throw new CommandFailure('mobiTextLengthBad');
   }
   // MOBI magic 校验（可选：PalmDOC-only 文件没有 MOBI 头）
   let encoding = 65001;
@@ -147,7 +148,7 @@ export function extractMobiHtml(bytes: Uint8Array): { html: string; bookTitle: s
   const records = splitPalmDbRecords(bytes);
   const header = parseMobiHeader(records[0]);
   if (header.compression === 17480) {
-    throw new Error('该 MOBI 使用 HUFF/CDIC 压缩，暂不支持');
+    throw new CommandFailure('mobiHuffUnsupported');
   }
   const parts: Uint8Array[] = [];
   for (let i = 1; i <= header.textRecordCount && i < records.length; i++) {
@@ -224,7 +225,7 @@ export function parseMobi(bytes: Uint8Array, stripHtmlImpl: (html: string) => st
     .map((line) => line.trim())
     .filter((line) => line.length > 0)
     .join('\n');
-  if (text.length === 0) throw new Error('MOBI 内没有可提取的文本内容');
+  if (text.length === 0) throw new CommandFailure('mobiNoText');
   // 无结构化章节（MOBI HTML 无稳定标题标记），整本作为单章，由上游"重新分章"提候选
   return {
     bookTitle,

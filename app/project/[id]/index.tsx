@@ -349,7 +349,14 @@ export default function ProjectWorkbenchScreen() {
 
   const chapterMenuItems: ActionSheetItem[] = chapterMenu
     ? [
-        { key: 'preview', label: t('workbench.previewFirst'), icon: 'play-outline', onPress: () => void generation.preview(chapterMenu.id) },
+        {
+          key: 'preview',
+          label: t('workbench.previewFirst'),
+          icon: 'play-outline',
+          // A10：试听同样带锁屏元数据（章节名 + 书名），通勤锁屏可辨内容
+          onPress: () =>
+            void generation.preview(chapterMenu.id, { title: chapterMenu.title, artist: project?.title }),
+        },
         { key: 'generate', label: t('workbench.generateChapter'), icon: 'sparkles-outline', onPress: () => void startGenerationAlert(chapterMenu.id) },
         { key: 'edit', label: t('workbench.actionEdit'), icon: 'create-outline', onPress: () => setChapterEditMenu(chapterMenu) },
         {
@@ -708,7 +715,11 @@ export default function ProjectWorkbenchScreen() {
             });
           }
         })}
-        onPreviewVoice={(voiceId) => void generation.previewVoice(voiceId)}
+        onPreviewVoice={(voiceId) =>
+          void generation.previewVoice(voiceId, {
+            title: t('voices.previewTitle', { voice: bookVoices.voiceName(voiceId) ?? voiceId }),
+            artist: project?.title,
+          })}
         previewingVoiceId={generation.previewingVoiceId}
         onPlayChapter={() => playWithAlert(current.chapter.id)}
       />

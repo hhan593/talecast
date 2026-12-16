@@ -14,6 +14,7 @@
 import { sha256Text } from './hash';
 import { SEGMENTER_VERSION, type Segment } from './segmenter';
 import type { VoiceSpan } from './dialogue';
+import type { ErrorKey } from './errors';
 
 export interface GenerationJobInput {
   chapterTextSha256: string;
@@ -93,15 +94,16 @@ export function parseProsodyJson(json: string): TtsProsody {
   }
 }
 
-/** 任务级前置检查：章节已导入、已绑定音色、无同章节活动任务 */
+/** 任务级前置检查：章节已导入、已绑定音色、无同章节活动任务。
+ * 返回错误码（不返回文案）：文案由服务层经 ERRORS 表解析，保证界面可双语（B7）。 */
 export function assertJobStartable(input: {
   chapterExists: boolean;
   hasVoiceBinding: boolean;
   activeJobExists: boolean;
-}): string | null {
-  if (!input.chapterExists) return '章节不存在';
-  if (!input.hasVoiceBinding) return '本章尚未绑定音色，请先在角色中心绑定';
-  if (input.activeJobExists) return '本章已有进行中的生成任务，等待完成或失败后再试';
+}): ErrorKey | null {
+  if (!input.chapterExists) return 'chapterMissing';
+  if (!input.hasVoiceBinding) return 'voiceBindingMissing';
+  if (input.activeJobExists) return 'jobRunning';
   return null;
 }
 

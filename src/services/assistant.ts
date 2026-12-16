@@ -15,7 +15,7 @@ import type {
   SourceFileStore,
   SplitProposalRepository,
 } from '@/domain/ports';
-import { errError, errorMessage, err, ok, remoteErrorCode, type Result } from '@/domain/result';
+import { errError, errorMessage, llmError, ok, type Result } from '@/domain/result';
 
 
 export type { AssistantScope } from '@/domain/assistant';
@@ -203,7 +203,7 @@ export function createAssistantService(deps: AssistantDeps) {
           JSON.stringify([{ type: 'text', text: `${assistantText}（出错）${message}` }]),
           version + 1,
         );
-        return err(remoteErrorCode(error), message);
+        return llmError(error);
       }
 
       // 候选产出：全书分章候选需要全书偏移视野；局部范围不产出候选（避免凭半本书猜偏移）

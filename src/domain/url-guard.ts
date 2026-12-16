@@ -5,13 +5,7 @@
  * RN 无直接 DNS API，未注入时仅做字面校验（DNS rebinding 残余风险记录于计划书）。
  */
 
-export type UrlGuardError =
-  | 'protocol'
-  | 'credentials'
-  | 'hostname'
-  | 'private'
-  | 'loopback'
-  | 'linklocal';
+import type { ErrorKey } from './errors';
 
 /** 判断 IPv4 是否私网/保留段（RFC1918/5735/6598 等） */
 export function isPrivateIpv4(ip: string): boolean {
@@ -53,10 +47,10 @@ export function isPrivateIpv6(raw: string): boolean {
 const LOOPBACK_HOSTS = new Set(['localhost', 'ip6-localhost', 'ip6-loopback', 'localhost.localdomain']);
 const LOCAL_SUFFIXES = ['.local', '.localdomain', '.internal', '.lan', '.home', '.arpa'];
 
-export type UrlGuardResult = { ok: true; host: string } | { ok: false; error: UrlGuardError; message: string };
+export type UrlGuardResult = { ok: true; host: string } | { ok: false; error: ErrorKey };
 
-function reject(error: UrlGuardError, message: string): UrlGuardResult {
-  return { ok: false, error, message };
+function reject(error: ErrorKey): UrlGuardResult {
+  return { ok: false, error };
 }
 
 /** 校验 URL 指向公网 http/https 资源（字面主机名层） */
@@ -65,46 +59,46 @@ export function assertPublicHttpUrl(url: string): UrlGuardResult {
   try {
     parsed = new URL(url);
   } catch {
-    return reject('hostname', 'URL 格式不正确');
+    return reject('urlInvalid');
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    return reject('protocol', '仅支持 http/https 链接');
+    return reject('urlProtocolUnsupported');
   }
   if (parsed.username || parsed.password) {
-    return reject('credentials', '不支持带用户名密码的链接');
+    return reject('urlCredentialsUnsupported');
   }
   const host = parsed.hostname.trim().toLowerCase();
-  if (host.length === 0) return reject('hostname', '缺少主机名');
+  if (host.length === 0) return reject('urlHostMissing');
   if (LOOPBACK_HOSTS.has(host) || host.endsWith('.localhost')) {
-    return reject('loopback', '不允许访问本机地址');
+    return reject('urlLoopbackBlocked');
   }
   if (LOCAL_SUFFIXES.some((suffix) => host.endsWith(suffix))) {
-    return reject('private', '不允许访问内网域名');
+    return reject('urlPrivateDomainBlocked');
   }
   if (host === 'metadata.google.internal' || host.endsWith('.internal')) {
-    return reject('private', '不允许访问内网域名');
+    return reject('urlPrivateDomainBlocked');
   }
   // IPv4 字面量（host 可能带方括号的是 IPv6）
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) {
     if (isPrivateIpv4(host)) {
-      return reject('private', '不允许访问私网/保留地址');
+      return reject('urlPrivateAddressBlocked');
     }
   }
   // 数字/十六进制/缩写 IP 绕过（issue #36）：2130706433、0x7f000001、127.1 等会被
   // 系统 DNS 解析为环回/私网地址——只要 host 是"纯数字/0x 十六进制"形态一律拒绝
   if (/^\d+$/.test(host)) {
-    return reject('private', '不允许访问数字形式的地址');
+    return reject('urlNumericAddressUnsupported');
   }
   if (/^0x[0-9a-f]+$/i.test(host)) {
-    return reject('private', '不允许访问十六进制形式的地址');
+    return reject('urlHexAddressUnsupported');
   }
   if (/^\d+(\.\d+)+$/.test(host)) {
     // 点分但段数不足四段（如 127.1）→ 系统解析为 A/B 类地址，拒绝
-    return reject('private', '不允许访问缩写形式的地址');
+    return reject('urlShortAddressUnsupported');
   }
   if (host.includes(':') || (host.startsWith('[') && host.endsWith(']'))) {
     if (isPrivateIpv6(host)) {
-      return reject('private', '不允许访问私网/保留地址');
+      return reject('urlPrivateAddressBlocked');
     }
   }
   return { ok: true, host };
@@ -127,10 +121,10 @@ export async function assertPublicHttpUrlDeep(
     const addresses = await deps.resolveHost(literal.host);
     for (const address of addresses) {
       if (/^\d{1,3}(\.\d{1,3}){3}$/.test(address) && isPrivateIpv4(address)) {
-        return reject('private', '域名解析到私网地址，已拦截');
+        return reject('urlDnsPrivateBlocked');
       }
       if (address.includes(':') && isPrivateIpv6(address)) {
-        return reject('private', '域名解析到私网地址，已拦截');
+        return reject('urlDnsPrivateBlocked');
       }
     }
   } catch {

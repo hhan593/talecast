@@ -1,7 +1,4 @@
-import { getLocale } from '@/i18n';
-
-
-import { ERRORS } from './errors';
+import { ERRORS, errorText, type ErrorKey } from './errors';
 
 export type CommandErrorCode =
   | 'busy' // 有活动任务占用
@@ -30,24 +27,26 @@ export const err = (code: CommandErrorCode, message: string): Result<never> => (
  * 错误码化文案（issue #82）：以 errors 表的键创建错误——message 按**当前界面
  * 语言**就地解析（创建即显示，误差可忽略），展示层零改动。
  */
-export function errError(key: keyof typeof ERRORS, params?: Record<string, string>): Result<never> {
-  const entry = ERRORS[key];
-  const template = getLocale() === 'en' ? entry.en : entry.zh;
-  const message = typeof template === 'function' ? template(params ?? {}) : template;
-  return { ok: false, error: { code: entry.code, message } };
+export function errError(key: ErrorKey, params?: Record<string, string>): Result<never> {
+  return { ok: false, error: { code: ERRORS[key].code, message: errorText(key, params) } };
 }
+
+/** 错误码化文案的**直接取用**（无 Result 包装）：安装阶段事件 / 生成任务 error 列等字段场景 */
+export { errorText };
 
 /** 文本模型未配置：网关抛出，服务层据此归为 invalid 而非 network（与提示文案解耦） */
 export class LlmNotConfiguredError extends Error {
-  constructor(message = '未配置文本模型：请到 设置 → 服务连接 填写端点、模型与密钥') {
+  constructor(message = errorText('llmNotConfigured')) {
     super(message);
     this.name = 'LlmNotConfiguredError';
   }
 }
 
-/** 把远程调用异常归到命令错误码；未配置为输入/配置问题，其余按网络失败处理 */
-export function remoteErrorCode(error: unknown): CommandErrorCode {
-  return error instanceof LlmNotConfiguredError ? 'invalid' : 'network';
+/** 文本模型调用失败（未配置/请求失败）→ 统一错误码化结果 */
+export function llmError(error: unknown): Result<never> {
+  return error instanceof LlmNotConfiguredError
+    ? errError('llmNotConfigured')
+    : errError('llmFailed', { reason: errorMessage(error) });
 }
 
 export function errorMessage(error: unknown): string {

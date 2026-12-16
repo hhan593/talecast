@@ -2,13 +2,15 @@ import {
   assertAnnotationNote,
   assertAnnotationSpan,
   buildAnnotationExcerpt,
+  MAX_ANNOTATION_NOTE_CHARS,
+  MAX_ANNOTATION_SPAN_CHARS,
   renderAnnotationsMarkdown,
   type AnnotationRecord,
   type AnnotationMarkdownItem,
 } from '@/domain/annotations';
 import { resolveIdempotent, type Command } from '@/domain/commands';
 import type { AnnotationRepository, LibraryRepository, ProjectRepository, ReceiptStore, SourceFileStore } from '@/domain/ports';
-import { errError, errorMessage, err, ok, type Result } from '@/domain/result';
+import { errError, errorMessage, ok, type Result } from '@/domain/result';
 
 /**
  * 划线与笔记服务（v0.12.0）：添加（幂等回执）/ 删除 / 笔记编辑 / Markdown 导出。
@@ -39,10 +41,10 @@ export function createAnnotationsService(deps: AnnotationsDeps) {
         const chapter = chapters.find((c) => c.id === command.chapterId);
         if (!chapter) return errError('chapterMissing');
         const spanError = assertAnnotationSpan(command.startOffset, command.endOffset, chapter.endOffset);
-        if (spanError) return err('invalid', spanError);
+        if (spanError) return errError(spanError, { max: String(MAX_ANNOTATION_SPAN_CHARS) });
         const note = command.note ?? '';
         const noteError = assertAnnotationNote(note);
-        if (noteError) return err('invalid', noteError);
+        if (noteError) return errError(noteError, { max: String(MAX_ANNOTATION_NOTE_CHARS) });
         const now = Date.now();
         const record: AnnotationRecord = {
           id: command.commandId,
@@ -71,7 +73,7 @@ export function createAnnotationsService(deps: AnnotationsDeps) {
 
     async setNote(annotationId: string, note: string): Promise<Result<null>> {
       const noteError = assertAnnotationNote(note);
-      if (noteError) return err('invalid', noteError);
+      if (noteError) return errError(noteError, { max: String(MAX_ANNOTATION_NOTE_CHARS) });
       await deps.annotationRepository.update(annotationId, { note });
       return ok(null);
     },
@@ -110,7 +112,7 @@ export function createAnnotationsService(deps: AnnotationsDeps) {
         const markdown = renderAnnotationsMarkdown(title, items);
         return ok({ markdown, count: items.length });
       } catch (error) {
-        return err('storage', `导出失败：${errorMessage(error)}`);
+        return errError('exportFailed', { reason: errorMessage(error) });
       }
     },
   };

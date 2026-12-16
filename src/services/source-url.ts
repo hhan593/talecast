@@ -1,5 +1,5 @@
 import { assertPublicHttpUrlDeep } from '@/domain/url-guard';
-import { errError, err, ok, type Result } from '@/domain/result';
+import { errError, ok, type Result } from '@/domain/result';
 
 /**
  * 在线书源阶段一（docs/design/2026-11-19-phase2-plan.md §6）：
@@ -26,7 +26,7 @@ export function createUrlTxtService(deps: UrlTxtDeps) {
       }
       // SSRF 防护（v0.10.0）：协议/凭据/字面私网主机拦截（DNS 复检经 deps 可选注入）
       const guard = await assertPublicHttpUrlDeep(url, { resolveHost: deps.resolveHost });
-      if (!guard.ok) return err('invalid', guard.message);
+      if (!guard.ok) return errError(guard.error);
       try {
         const response = await deps.download(url);
         if (response.length === 0) return errError('downloadEmpty');

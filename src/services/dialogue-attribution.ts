@@ -2,7 +2,7 @@ import { buildDialogueCandidates } from '@/domain/dialogue';
 
 import type { CharacterRepository, LlmGateway, LibraryRepository, SettingsRepository, SourceFileStore, BindingRepository } from '@/domain/ports';
 import { sha256Text } from '@/domain/hash';
-import { errError, errorMessage, err, ok, type Result } from '@/domain/result';
+import { errError, errorMessage, ok, type Result } from '@/domain/result';
 
 /**
  * LLM 段落级说话人归属（v0.13.0，可选增强）：
@@ -79,7 +79,7 @@ ${text}`;
       try {
         raw = await deps.llmGateway.complete({ system, user });
       } catch (error) {
-        return err('network', `LLM 归属失败：${errorMessage(error)}`);
+        return errError('llmFailed', { reason: errorMessage(error) });
       }
       let overrides: SpeakerOverride[];
       try {

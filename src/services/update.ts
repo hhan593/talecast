@@ -4,7 +4,7 @@
  * （GitHub 匿名限额 60 次/小时/IP），Release 元数据缓存进 settings。
  * 网络失败静默降级为 unavailable——不阻塞启动、不弹错误。
  */
-import { errError, err, ok, type Result } from '@/domain/result';
+import { errError, errorText, ok, type Result } from '@/domain/result';
 import type { ApkInstaller, SettingsRepository, UpdateGateway } from '@/domain/ports';
 import {
   findAndroidApkAsset,
@@ -110,7 +110,7 @@ export function createUpdateService(deps: UpdateDeps) {
         onPhase({ phase: 'downloading', progress: Math.min(100, Math.round((written / totalSafe) * 100)) });
       });
       if (!downloaded) {
-        onPhase({ phase: 'failed', error: '下载失败，请检查网络后重试' });
+        onPhase({ phase: 'failed', error: errorText('apkDownloadFailed') });
         return errError('apkDownloadFailed');
       }
 
@@ -118,14 +118,14 @@ export function createUpdateService(deps: UpdateDeps) {
       if (sums) {
         const sumsText = await deps.gateway.fetchText(sums.url);
         if (sumsText === null) {
-          onPhase({ phase: 'failed', error: '校验和文件下载失败' });
+          onPhase({ phase: 'failed', error: errorText('checksumDownloadFailed') });
           return errError('checksumDownloadFailed');
         }
         const expected = parseChecksumFor(sumsText, apk.name);
         if (expected) {
           const actual = await installer.sha256File(downloaded.localUri);
           if (actual === null || actual.toLowerCase() !== expected.toLowerCase()) {
-            onPhase({ phase: 'failed', error: 'APK 校验失败，已放弃安装' });
+            onPhase({ phase: 'failed', error: errorText('apkChecksumMismatch') });
             return errError('apkChecksumMismatch');
           }
         }
@@ -135,7 +135,7 @@ export function createUpdateService(deps: UpdateDeps) {
       onPhase({ phase: 'ready' });
       const installed = await installer.install(downloaded.localUri);
       if (installed !== 'launched') {
-        onPhase({ phase: 'failed', error: '无法拉起安装器，请到 Release 页手动下载' });
+        onPhase({ phase: 'failed', error: errorText('installerLaunchFailed') });
         return errError('installerLaunchFailed');
       }
       return ok('launched');

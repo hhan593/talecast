@@ -4,6 +4,8 @@
  * 章节重排后偏移可能失效——不迁移，按偏移尽力回位（与书签同取舍）。
  * 纯函数：区间校验、摘录截取、Markdown 导出渲染。
  */
+import type { ErrorKey } from './errors';
+
 
 export const MAX_ANNOTATION_SPAN_CHARS = 2000;
 export const MAX_ANNOTATION_NOTE_CHARS = 2000;
@@ -22,21 +24,21 @@ export interface AnnotationRecord {
   updatedAt: number;
 }
 
-/** 划线区间校验：正整数、半开区间、长度上限；返回错误消息或 null */
-export function assertAnnotationSpan(startOffset: number, endOffset: number, chapterEndOffset: number): string | null {
-  if (!Number.isInteger(startOffset) || !Number.isInteger(endOffset)) return '划线区间必须是整数偏移';
-  if (startOffset < 0 || endOffset <= startOffset) return '划线区间无效（需 start < end）';
+/** 划线区间校验：正整数、半开区间、长度上限；返回错误键或 null（文案由服务层经 ERRORS 表解析） */
+export function assertAnnotationSpan(startOffset: number, endOffset: number, chapterEndOffset: number): ErrorKey | null {
+  if (!Number.isInteger(startOffset) || !Number.isInteger(endOffset)) return 'annotationSpanInteger';
+  if (startOffset < 0 || endOffset <= startOffset) return 'annotationSpanInvalid';
   if (endOffset - startOffset > MAX_ANNOTATION_SPAN_CHARS) {
-    return `划线最长 ${MAX_ANNOTATION_SPAN_CHARS} 字，请分段划线`;
+    return 'annotationSpanTooLong';
   }
-  if (endOffset > chapterEndOffset) return '划线超出章节范围';
+  if (endOffset > chapterEndOffset) return 'annotationSpanOutOfRange';
   return null;
 }
 
 /** 笔记长度校验 */
-export function assertAnnotationNote(note: string): string | null {
+export function assertAnnotationNote(note: string): ErrorKey | null {
   if (note.length > MAX_ANNOTATION_NOTE_CHARS) {
-    return `笔记最长 ${MAX_ANNOTATION_NOTE_CHARS} 字`;
+    return 'annotationNoteTooLong';
   }
   return null;
 }
