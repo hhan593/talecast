@@ -1,6 +1,7 @@
 import { resolveIdempotent, type Command } from '@/domain/commands';
+import { CommandFailure } from '@/domain/errors';
 import type { ChapterEditKind, LibraryRepository, ProjectRepository , ReceiptStore } from '@/domain/ports';
-import { errError, errorMessage, err, ok, type Result } from '@/domain/result';
+import { errError, errorMessage, ok, type Result } from '@/domain/result';
 import type { Chapter, Project } from '@/domain/types';
 
 
@@ -63,7 +64,9 @@ function runEdit<T extends Command & { projectId: string; chapterId: string }>(
         );
         return ok(result);
       } catch (error) {
-        return err('invalid', errorMessage(error));
+        return error instanceof CommandFailure
+          ? errError(error.key, error.params)
+          : errError('chapterEditFailed', { reason: errorMessage(error) });
       }
     }),
   );
@@ -85,7 +88,7 @@ function uniqueChapterId(chapters: Chapter[], baseId: string): string {
 
 function requireChapter(chapters: Chapter[], chapterId: string): { chapter: Chapter; index: number } {
   const index = chapters.findIndex((c) => c.id === chapterId);
-  if (index === -1) throw new Error('章节不存在');
+  if (index === -1) throw new CommandFailure('chapterMissing');
   return { chapter: chapters[index], index };
 }
 
@@ -108,9 +111,9 @@ export function createChapterEditService(deps: ChapterEditDeps) {
       return runEdit(deps, command, 'boundary', { newEndOffset: command.newEndOffset }, (chapters) => {
         const { chapter, index } = requireChapter(chapters, command.chapterId);
         const nextChapter = chapters[index + 1];
-        if (!nextChapter) throw new Error('末章收尾固定，不能调整边界');
+        if (!nextChapter) throw new CommandFailure('editLastChapterFixed');
         if (command.newEndOffset <= chapter.startOffset || command.newEndOffset >= nextChapter.startOffset) {
-          throw new Error('边界必须落在本章与下一章之间');
+          throw new CommandFailure('editBoundaryOutOfRange');
         }
         const next = [...chapters];
         next[index] = { ...chapter, endOffset: command.newEndOffset };
@@ -123,7 +126,7 @@ export function createChapterEditService(deps: ChapterEditDeps) {
       return runEdit(deps, command, 'split', { splitAtOffset: command.splitAtOffset }, (chapters) => {
         const { chapter, index } = requireChapter(chapters, command.chapterId);
         if (command.splitAtOffset <= chapter.startOffset || command.splitAtOffset >= chapter.endOffset) {
-          throw new Error('切分点必须落在章节内部');
+          throw new CommandFailure('editSplitOutOfRange');
         }
         const first: Chapter = { ...chapter, endOffset: command.splitAtOffset };
         const second: Chapter = {
@@ -143,7 +146,7 @@ export function createChapterEditService(deps: ChapterEditDeps) {
       return runEdit(deps, command, 'delete', {}, (chapters) => {
         const { chapter, index } = requireChapter(chapters, command.chapterId);
         if (chapters.length === 1) {
-          throw new Error('至少保留一个章节；如需整本重分请使用重新分章');
+          throw new CommandFailure('editLastChapterRemaining');
         }
         const next = chapters.filter((c) => c.id !== command.chapterId);
         // 删除章节的正文并入相邻章：优先并入前一章，无前章则并入后一章

@@ -126,11 +126,11 @@ export function useGeneration(projectId: string) {
   );
 
   const preview = useCallback(
-    (chapterId: string) =>
+    (chapterId: string, meta?: { title?: string; artist?: string }) =>
       // 试听统一走全局播放服务（独占音频设备，避免与整章播放叠音）
       runGuarded(async () => {
         const result = await services.generation.previewSegment({ projectId, chapterId });
-        if (result.ok) await services.playback.playStandalone(result.value.filePath);
+        if (result.ok) await services.playback.playStandalone(result.value.filePath, meta);
         return result;
       }),
     [projectId, runGuarded, services],
@@ -139,11 +139,11 @@ export function useGeneration(projectId: string) {
   /** 音色试听（issue #132）：不依赖绑定直接合成样例，播完自动清预览态供波形动画复位 */
   const [previewingVoiceId, setPreviewingVoiceId] = useState<string | null>(null);
   const previewVoice = useCallback(
-    (voiceId: string) =>
+    (voiceId: string, meta?: { title?: string; artist?: string }) =>
       runGuarded(async () => {
         setPreviewingVoiceId(voiceId);
         const result = await services.generation.previewVoiceSample({ voiceId });
-        if (result.ok) await services.playback.playStandalone(result.value.filePath);
+        if (result.ok) await services.playback.playStandalone(result.value.filePath, meta);
         return result;
       }).finally(() => setPreviewingVoiceId((current) => (current === voiceId ? null : current))),
     [runGuarded, services],

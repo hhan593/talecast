@@ -6,7 +6,7 @@ import { sha256Bytes, sha256Text } from '@/domain/hash';
 import { resolveIdempotent, type Command } from '@/domain/commands';
 import { parseMobi } from '@/domain/mobi';
 import type { FilePicker, LibraryRepository, ReceiptStore, SourceFileStore } from '@/domain/ports';
-import { errError, errorMessage, err, ok, type Result } from '@/domain/result';
+import { errError, errorMessage, ok, type Result } from '@/domain/result';
 import type { SourceInfo } from '@/domain/types';
 
 /**
@@ -105,7 +105,7 @@ async function runMobiImport(
     });
     return ok({ source, chapters: drafts });
   } catch (error) {
-    return err('invalid', `MOBI 解析失败：${error instanceof Error ? error.message : String(error)}`);
+    return errError('mobiParseFailed', { reason: errorMessage(error) });
   }
 }
 
@@ -161,7 +161,7 @@ async function runEpubImport(
     });
     return ok(result);
   } catch (error) {
-    return err('invalid', `EPUB 解析失败：${error instanceof Error ? error.message : String(error)}`);
+    return errError('epubParseFailed', { reason: errorMessage(error) });
   }
 }
 
@@ -226,9 +226,7 @@ function runImport(deps: ImportDeps, command: ImportSourceCommand): Promise<Resu
           .put({ commandId: command.commandId, result: ok(result), createdAt: Date.now() })
           .then(() => ok(result));
       })
-      .catch((error: unknown) =>
-        err('storage', `导入写入失败：${errorMessage(error)}`),
-      );
+      .catch((error: unknown) => errError('importWriteFailed', { reason: errorMessage(error) }));
   });
 }
 

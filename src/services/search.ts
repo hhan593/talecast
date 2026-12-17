@@ -1,6 +1,6 @@
 import { searchBook } from '@/domain/search';
 import type { LibraryRepository, SourceFileStore } from '@/domain/ports';
-import { errError, err, ok, type Result } from '@/domain/result';
+import { errError, ok, type Result } from '@/domain/result';
 
 /**
  * 全文搜索服务（docs/design/2026-11-19-manual-reading-plan.md R3）：

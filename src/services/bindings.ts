@@ -1,7 +1,7 @@
 import { buildProsodyJson, type TtsProsody } from '@/domain/jobs';
 import { resolveIdempotent, type Command } from '@/domain/commands';
 import type { BindingRepository, CharacterRepository, ReceiptStore, SettingsRepository } from '@/domain/ports';
-import { errError, errorMessage, err, ok, type Result } from '@/domain/result';
+import { errError, errorMessage, ok, type Result } from '@/domain/result';
 import type { BindingRecord, BindingTargetType } from '@/domain/types';
 
 /**
@@ -64,7 +64,7 @@ export function createBindingsService(deps: BindingDeps) {
           });
           return ok(binding);
         } catch (error) {
-          return err('storage', `绑定写入失败：${errorMessage(error)}`);
+          return errError('bindingWriteFailed', { reason: errorMessage(error) });
         }
       });
     },

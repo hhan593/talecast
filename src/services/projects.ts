@@ -1,6 +1,6 @@
 import { resolveIdempotent, type Command } from '@/domain/commands';
 import type { ProjectRepository, ReceiptStore } from '@/domain/ports';
-import { errError, errorMessage, err, ok, type Result } from '@/domain/result';
+import { errError, errorMessage, ok, type Result } from '@/domain/result';
 import type { Project } from '@/domain/types';
 
 /**
@@ -70,7 +70,7 @@ export function createProjectsService(deps: ProjectsServiceDeps) {
           });
           return ok(project);
         } catch (error) {
-          return err('storage', `创建书籍失败：${errorMessage(error)}`);
+          return errError('projectCreateFailed', { reason: errorMessage(error) });
         }
       });
     },
@@ -85,7 +85,7 @@ export function createProjectsService(deps: ProjectsServiceDeps) {
         if (!project) return errError('bookMissing');
         return ok(project);
       } catch (error) {
-        return err('storage', `标签更新失败：${errorMessage(error)}`);
+        return errError('projectTagsFailed', { reason: errorMessage(error) });
       }
     },
 
@@ -100,7 +100,7 @@ export function createProjectsService(deps: ProjectsServiceDeps) {
         await pruneOrphanAudio();
         return ok(null);
       } catch (error) {
-        return err('storage', `删除书籍失败：${errorMessage(error)}`);
+        return errError('projectDeleteFailed', { reason: errorMessage(error) });
       }
     },
 

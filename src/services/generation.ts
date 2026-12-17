@@ -19,7 +19,7 @@ import type {
   TtsGateway,
 } from '@/domain/ports';
 import type { BindingRecord, GenerationJobRecord, GenerationSegmentRecord } from '@/domain/types';
-import { errError, errorMessage, err, ok, type Result } from '@/domain/result';
+import { errError, errorMessage, errorText, ok, type Result } from '@/domain/result';
 
 /**
  * 生成任务（docs/plan.md 4.1.5 / 5.3 生成流程）：
@@ -285,7 +285,7 @@ export function createGenerationService(deps: GenerationDeps) {
 
     let progress = job.progress;
     const cancelMessage = () =>
-      `已取消：完成 ${progress}/${job.totalSegments} 段，已完成段保留，可重试续跑`;
+      errorText('jobCancelledPartial', { progress: String(progress), total: String(job.totalSegments) });
     for (const segment of orderedSegments) {
       if (segment.status === 'done') continue;
       if (cancelledJobs.has(jobId)) {
@@ -344,7 +344,12 @@ export function createGenerationService(deps: GenerationDeps) {
         await deps.generationStore.updateSegment(segment.id, { status: 'failed', error: message });
         await deps.generationStore.updateJob(jobId, {
           status: 'failed',
-          error: `第 ${segment.ordinal + 1} 段合成失败：${message}（已完成 ${progress}/${job.totalSegments} 段已保留，重试只补缺失段）`,
+          error: errorText('segmentFailedPartial', {
+            ordinal: String(segment.ordinal + 1),
+            reason: message,
+            progress: String(progress),
+            total: String(job.totalSegments),
+          }),
         });
         emitJobActivity({ chapterId: job.chapterId, jobId, status: 'failed' });
         return;
@@ -412,7 +417,7 @@ export function createGenerationService(deps: GenerationDeps) {
           hasVoiceBinding: true,
           activeJobExists: activeJob !== null && !cancelledJobs.has(activeJob.id),
         });
-        if (guardError) return err('busy' as const, guardError);
+        if (guardError) return errError(guardError);
 
         const prepared = await prepareChapterPlan(command.projectId, command.chapterId);
         if (!prepared) return errError('chapterOrSourceMissing');

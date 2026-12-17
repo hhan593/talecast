@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { parseProsodyJson, type TtsProsody } from '@/domain/jobs';
 import { useServices } from '@/container';
-import { errorMessage } from '@/domain/result';
+import { errorMessage, errorText } from '@/domain/result';
 import type { BindingRecord, CharacterRecord, VoiceRecord } from '@/domain/types';
 
 export function useCharacters(projectId: string) {
@@ -163,7 +163,7 @@ export function useCharacters(projectId: string) {
       run(async () => {
         const binding = target === 'narrator' ? narratorBinding : bindingFor(target.characterId);
         if (!binding) {
-          setError('请先绑定音色，再调节参数');
+          setError(errorText('voiceBindingParamsMissing'));
           return;
         }
         const merged: TtsProsody = { ...parseProsodyJson(binding.providerParamsJson), ...patch };

@@ -45,6 +45,15 @@ export function usePlayback(projectId: string) {
     },
     [services],
   );
+  /** 收听进度条定位（A11）：章内字符偏移 → 段下标 + 段内毫秒 */
+  const seekToChapterOffset = useCallback(
+    async (chapterId: string, offset: number) => {
+      const result = await services.playback.seekToChapterOffset(projectId, chapterId, offset);
+      if (!result.ok) setError(result.error.message);
+      return result;
+    },
+    [projectId, services],
+  );
   const stop = useCallback(() => services.playback.stop(), [services]);
   const setRate = useCallback(
     async (next: number) => {
@@ -65,5 +74,5 @@ export function usePlayback(projectId: string) {
   const cancelSleepTimer = useCallback(() => services.playback.cancelSleepTimer(), [services]);
   const clearError = useCallback(() => services.playback.clearError(), [services]);
 
-  return { state, error, playChapter, playChapterFromOrdinal, pause, resume, seekToSegment, stop, setRate, setSleepTimer, cancelSleepTimer, clearError };
+  return { state, error, playChapter, playChapterFromOrdinal, pause, resume, seekToSegment, seekToChapterOffset, stop, setRate, setSleepTimer, cancelSleepTimer, clearError };
 }

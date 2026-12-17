@@ -1,7 +1,7 @@
 import { splitParagraphs, type Paragraph } from '@/domain/source';
 import { applyReplacementsWithMap, deserializeRules, type OffsetMap } from '@/domain/replacement';
 import type { ReadingStateRepository } from '@/domain/ports';
-import { errError, err, ok, type Result } from '@/domain/result';
+import { errError, ok, type Result } from '@/domain/result';
 import type { Chapter } from '@/domain/types';
 
 /**

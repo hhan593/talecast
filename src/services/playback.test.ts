@@ -169,6 +169,60 @@ describe('P3 播放服务', () => {
     expect(await s.audioPlayer.getDuration()).toBe(4200);
   });
 
+  it('加载后回读段时长：段内位置与章内进度随进度回调推进（A11）', async () => {
+    const s = await setupWithGeneratedChapter();
+    s.audioPlayer.durationMs = 4000;
+    const played = await s.playback.playChapter('p1', s.chapters[0].id);
+    expect(played.ok).toBe(true);
+    if (!played.ok) return;
+    const state = s.playback.getState();
+    // 时长回读进了状态（进度条 / 段内定位的基准）
+    expect(state.segmentDurationMs).toBe(4000);
+    expect(state.segmentPositionMs).toBe(0);
+    // 段内播到一半：位置前进，章内进度前进且不过段尾
+    s.audioPlayer.fireProgress(2000);
+    const next = s.playback.getState();
+    expect(next.segmentPositionMs).toBe(2000);
+    expect(next.chapterProgress).toBeGreaterThan(state.chapterProgress);
+    expect(next.chapterProgress).toBeLessThanOrEqual(1);
+  });
+
+  it('章内进度条定位：字符偏移反查段与段内毫秒（A11）', async () => {
+    const s = await setupWithGeneratedChapter();
+    s.audioPlayer.durationMs = 4000;
+    const played = await s.playback.playChapter('p1', s.chapters[0].id);
+    expect(played.ok).toBe(true);
+    if (!played.ok) return;
+    const chapter = s.chapters[0];
+    const offsets = s.playback.getState().queueOffsets;
+    const second = offsets[1];
+    // 拖到第二段 1/4 处：应定位到第 2 段（下标 1），段内位置 = 0.25 × 4000
+    const planned = (await s.generationStore.listSegments(s.started.value.jobId)).find(
+      (segment) => segment.startOffset === second,
+    );
+    expect(planned).toBeDefined();
+    const segmentLength = planned!.text.length;
+    const target = second + Math.round(segmentLength / 4);
+    const seeked = await s.playback.seekToChapterOffset('p1', chapter.id, target);
+    expect(seeked.ok).toBe(true);
+    if (!seeked.ok) return;
+    const state = s.playback.getState();
+    expect(state.segmentIndex).toBe(1);
+    // 段内位置 ≈ 1/4 × 4s（字符比例换算有 1 字内的取整误差）
+    expect(Math.abs(state.segmentPositionMs - 1000)).toBeLessThan(50);
+    expect(s.audioPlayer.seeks.length).toBeGreaterThan(0);
+  });
+
+  it('队列属别的章节时进度定位明确失败（A11）', async () => {
+    const s = await setupWithGeneratedChapter();
+    const played = await s.playback.playChapter('p1', s.chapters[0].id);
+    expect(played.ok).toBe(true);
+    const seeked = await s.playback.seekToChapterOffset('p1', s.chapters[1].id, s.chapters[1].startOffset);
+    expect(seeked.ok).toBe(false);
+    if (seeked.ok) return;
+    expect(seeked.error.code).toBe('invalid');
+  });
+
   it('seekToSegment：跨段跳转加载对应文件并更新高亮偏移', async () => {
     const s = await setupWithGeneratedChapter();
     const played = await s.playback.playChapter('p1', s.chapters[0].id);
@@ -438,6 +492,12 @@ describe('issue #28/#37 渐弱竞态与状态清理', () => {
       expect(s.audioPlayer.volumes.filter((v) => v < 1)).toEqual([]);
       expect(s.audioPlayer.pauses).toBe(0);
     });
+  });
+
+  it('试听也带锁屏元数据（A10）：playStandalone 透传 title/artist', async () => {
+    const s = await setupWithGeneratedChapter();
+    await s.playback.playStandalone('standalone://preview', { title: '试听 · 晓晓', artist: '示例' });
+    expect(s.audioPlayer.loadedMeta.at(-1)).toEqual({ title: '试听 · 晓晓', artist: '示例' });
   });
 
   it('pause() 在途期间开播新章：旧链恢复播放且不覆盖状态（issue #28）', async () => {

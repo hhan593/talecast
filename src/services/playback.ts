@@ -4,7 +4,13 @@ import type {
   ProjectRepository,
   ReadingStateRepository,
   SettingsRepository } from '@/domain/ports';
-import { errError, errorMessage, err, ok, type Result } from '@/domain/result';
+import {
+  clampRatio,
+  chapterProgressRatio,
+  intraSegmentChars,
+  segmentIndexAtOffset,
+} from '@/domain/listening';
+import { errError, errorMessage, errorText, ok, type Result } from '@/domain/result';
 import type { GenerationJobRecord } from '@/domain/types';
 import type { GenerationService } from '@/services/generation';
 
@@ -20,6 +26,12 @@ export interface PlaybackState {
   segmentCount: number;
   /** 当前段在全文中的起始字符偏移（正文高亮映射） */
   segmentStartOffset: number | null;
+  /** 当前段内已播毫秒（进度条段内定位；未播放为 0） */
+  segmentPositionMs: number;
+  /** 当前段总时长毫秒（加载后回读；未知为 null，段内位置按字符估算） */
+  segmentDurationMs: number | null;
+  /** 章内收听进度 0..1（段偏移 + 段内字符位移；A11 进度条按它映射） */
+  chapterProgress: number;
   /** 全部段的起始偏移（点段跳转：段落偏移 → 段索引） */
   queueOffsets: number[];
   /** 播放倍速（0.8–2.0，播放端即时生效） */
@@ -48,6 +60,8 @@ interface QueueItem {
   endOffset: number;
   /** 词级时间线（v0.13.0，加载时读取伴生 JSON；null=无） */
   words: { offsetMs: number; durationMs: number; word: string }[] | null;
+  /** 段时长（加载后回读；null=未知，段内跳转退化为按字符估算） */
+  durationMs: number | null;
 }
 
 export interface PlaybackDeps {
@@ -77,6 +91,9 @@ export function createPlaybackService(deps: PlaybackDeps) {
     segmentIndex: 0,
     segmentCount: 0,
     segmentStartOffset: null,
+    segmentPositionMs: 0,
+    segmentDurationMs: null,
+    chapterProgress: 0,
     queueOffsets: [],
     rate: 1,
     wordHighlight: null,
@@ -87,6 +104,9 @@ export function createPlaybackService(deps: PlaybackDeps) {
   const listeners = new Set<(state: PlaybackState) => void>();
   let queue: QueueItem[] = [];
   let queueProjectId: string | null = null;
+  /** 当前队列所属章节的全文偏移区间（章内进度换算用） */
+  let queueChapterStart: number | null = null;
+  let queueChapterEnd: number | null = null;
   let lastPersistMs = 0;
   let rate = 1;
   let playbackEpoch = 0;
@@ -141,6 +161,27 @@ export function createPlaybackService(deps: PlaybackDeps) {
   function setState(patch: Partial<PlaybackState>): void {
     state = { ...state, ...patch };
     for (const listener of listeners) listener(state);
+  }
+
+  /** 章内进度：段起始偏移 + 段内字符位移（时长未知时位移为 0） */
+  function chapterProgressFor(index: number, positionMs: number): number {
+    const item = queue[index];
+    if (!item || queueChapterStart === null || queueChapterEnd === null) return 0;
+    const chars = intraSegmentChars(positionMs, item.durationMs, item.text.length);
+    return chapterProgressRatio(queueChapterStart, queueChapterEnd, item.startOffset + chars);
+  }
+
+  /** 加载后回读段时长（A11：进度条与段内定位都依赖它，取不到则退化为段起点） */
+  async function readSegmentDuration(item: QueueItem, expectedEpoch: number): Promise<number | null> {
+    if (item.durationMs !== null) return item.durationMs;
+    try {
+      const duration = await deps.audioPlayer.getDuration();
+      if (expectedEpoch !== playbackEpoch) return null;
+      item.durationMs = duration > 0 ? duration : null;
+    } catch {
+      item.durationMs = null;
+    }
+    return item.durationMs;
   }
 
   /** 词级对齐（v0.13.0）：进度 ms → 当前词的书级偏移（词序单调，indexOf 游标累进） */
@@ -204,10 +245,15 @@ export function createPlaybackService(deps: PlaybackDeps) {
     await applyPlayerSettings();
     if (expectedEpoch !== playbackEpoch) return ok(null);
     await deps.audioPlayer.play();
+    await readSegmentDuration(item, expectedEpoch);
+    if (expectedEpoch !== playbackEpoch) return ok(null);
     setState({
       status: 'playing',
       segmentIndex: index,
       segmentStartOffset: item.startOffset,
+      segmentPositionMs: startOffsetMs,
+      segmentDurationMs: item.durationMs,
+      chapterProgress: chapterProgressFor(index, startOffsetMs),
       error: null });
     persistPosition(item.ordinal, startOffsetMs);
     return ok(null);
@@ -235,6 +281,11 @@ export function createPlaybackService(deps: PlaybackDeps) {
     const item = queue[state.segmentIndex];
     if (item && state.status === 'playing') {
       persistPosition(item.ordinal, positionMs);
+      // 章内进度随段内位置推进（A11）；只在数值真的变化时写状态，避免每秒整树重渲
+      const progress = chapterProgressFor(state.segmentIndex, positionMs);
+      if (state.segmentPositionMs !== positionMs || state.chapterProgress !== progress) {
+        setState({ segmentPositionMs: positionMs, chapterProgress: progress });
+      }
       // 词级对齐（v0.13.0）：当前词变化才更新状态（避免每秒整树渲染）
       const word = alignWord(item, positionMs);
       const prev = state.wordHighlight;
@@ -338,10 +389,13 @@ export function createPlaybackService(deps: PlaybackDeps) {
         artist: project?.title,
         startOffset,
         endOffset,
-        words: null });
+        words: null,
+        durationMs: null });
       if (found !== -1) cursor = found + segment.text.length;
     }
     queueProjectId = projectId;
+    queueChapterStart = chapter.startOffset;
+    queueChapterEnd = chapter.endOffset;
     return ok({ segmentCount: queue.length });
   }
 
@@ -360,7 +414,7 @@ export function createPlaybackService(deps: PlaybackDeps) {
     if (!nextChapter) return;
     const played = await playChapter(projectId, nextChapter.id, 0);
     if (!played.ok) {
-      setState({ error: `自动连播下一章失败：${played.error.message}` });
+      setState({ error: errorText('autoNextFailed', { reason: played.error.message }) });
     }
   }
 
@@ -393,10 +447,13 @@ export function createPlaybackService(deps: PlaybackDeps) {
       status: 'waiting',
       segmentIndex: startIndex,
       segmentStartOffset: queue[startIndex].startOffset,
+      segmentPositionMs: startOffsetMs,
+      segmentDurationMs: null,
+      chapterProgress: chapterProgressFor(startIndex, startOffsetMs),
       queueOffsets: queue.map((item) => item.startOffset),
       error: null });
     const loaded = await loadAndPlay(startIndex, startOffsetMs);
-    if (!loaded.ok) return err(loaded.error.code, loaded.error.message);
+    if (!loaded.ok) return loaded;
     void deps.generationService?.pregenUpcomingChapters(projectId, chapterId);
     return ok({ segmentCount: queue.length });
   }
@@ -478,9 +535,16 @@ export function createPlaybackService(deps: PlaybackDeps) {
       const clamped = Math.min(Math.max(index, 0), queue.length - 1);
       const item = queue[clamped];
       const filePath = await ensureItemFilePath(item, expectedEpoch);
-      if (!filePath || expectedEpoch !== playbackEpoch) return errError('noAudioSegments');
+      if (expectedEpoch !== playbackEpoch) return ok(null);
+      if (!filePath) return errError('seekNotReady');
       if (clamped === state.segmentIndex && offsetMs > 0) {
         await deps.audioPlayer.seek(offsetMs);
+        await readSegmentDuration(item, expectedEpoch);
+        if (expectedEpoch !== playbackEpoch) return ok(null);
+        setState({
+          segmentPositionMs: offsetMs,
+          segmentDurationMs: item.durationMs,
+          chapterProgress: chapterProgressFor(clamped, offsetMs) });
         return ok(null);
       }
       await deps.audioPlayer.load(filePath, { title: item.title, artist: item.artist });
@@ -488,17 +552,48 @@ export function createPlaybackService(deps: PlaybackDeps) {
       if (offsetMs > 0) await deps.audioPlayer.seek(offsetMs);
       await applyPlayerSettings();
       await deps.audioPlayer.play();
+      await readSegmentDuration(item, expectedEpoch);
+      if (expectedEpoch !== playbackEpoch) return ok(null);
       setState({
         segmentIndex: clamped,
         status: 'playing',
-        segmentStartOffset: item.startOffset });
+        segmentStartOffset: item.startOffset,
+        segmentPositionMs: offsetMs,
+        segmentDurationMs: item.durationMs,
+        chapterProgress: chapterProgressFor(clamped, offsetMs) });
       return ok(null);
+    },
+
+    /**
+     * 收听进度条定位（A11）：拖动回调给的是章内字符偏移，这里反查段下标 +
+     * 段内偏移（用段时长把「字符比例」换算回毫秒），再走统一的段跳转。
+     * 队列属于别的章节时明确失败，避免在未播放的章节上"拖了没反应"。
+     */
+    async seekToChapterOffset(
+      projectId: string,
+      chapterId: string,
+      offset: number,
+    ): Promise<Result<null>> {
+      if (queue.length === 0 || queueProjectId !== projectId) return errError('queueInterrupted');
+      if (state.chapterId !== chapterId) return errError('queueInterrupted');
+      if (queueChapterStart === null || queueChapterEnd === null) return errError('queueInterrupted');
+      const target = Math.min(Math.max(offset, queueChapterStart), queueChapterEnd);
+      const index = segmentIndexAtOffset(queue.map((item) => item.startOffset), target);
+      const item = queue[index];
+      const duration = item ? item.durationMs ?? (await readSegmentDuration(item, playbackEpoch)) : null;
+      const offsetMs =
+        item && duration !== null && item.text.length > 0
+          ? Math.round(
+              clampRatio((target - item.startOffset) / item.text.length) * duration,
+            )
+          : 0;
+      return api.seekToSegment(index, offsetMs);
     },
 
     /**
      * 单文件播放（试听场景）：停掉段队列，独占音频设备。
      */
-    async playStandalone(uri: string): Promise<Result<null>> {
+    async playStandalone(uri: string, meta?: { title?: string; artist?: string }): Promise<Result<null>> {
       // 试听同样独占音频设备：先失效旧渐弱链（issue #28）
       invalidateFadeForNewPlayback();
       playbackEpoch += 1;
@@ -511,9 +606,12 @@ export function createPlaybackService(deps: PlaybackDeps) {
         segmentIndex: 0,
         segmentCount: 0,
         segmentStartOffset: null,
+        segmentPositionMs: 0,
+        segmentDurationMs: null,
+        chapterProgress: 0,
         queueOffsets: [] });
       try {
-        await deps.audioPlayer.load(uri);
+        await deps.audioPlayer.load(uri, meta);
         await applyPlayerSettings();
         await deps.audioPlayer.play();
         return ok(null);
@@ -638,6 +736,9 @@ export function createPlaybackService(deps: PlaybackDeps) {
         segmentCount: queue.length,
         segmentIndex: targetIndex,
         segmentStartOffset: queue[targetIndex]?.startOffset ?? state.segmentStartOffset,
+        segmentPositionMs: 0,
+        segmentDurationMs: null,
+        chapterProgress: chapterProgressFor(targetIndex, 0),
         queueOffsets: queue.map((item) => item.startOffset),
       });
 
@@ -657,7 +758,19 @@ export function createPlaybackService(deps: PlaybackDeps) {
       pendingReloadIndex = null;
       deps.audioPlayer.release();
       queue = [];
-      setState({ status: 'idle', chapterId: null, segmentIndex: 0, segmentCount: 0, segmentStartOffset: null, queueOffsets: [], wordHighlight: null });
+      queueChapterStart = null;
+      queueChapterEnd = null;
+      setState({
+        status: 'idle',
+        chapterId: null,
+        segmentIndex: 0,
+        segmentCount: 0,
+        segmentStartOffset: null,
+        segmentPositionMs: 0,
+        segmentDurationMs: null,
+        chapterProgress: 0,
+        queueOffsets: [],
+        wordHighlight: null });
     } };
 
   // 锁屏上一/下一段：映射到当前段队列，通勤盲操不依赖屏幕（A10）

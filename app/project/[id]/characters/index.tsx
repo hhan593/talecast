@@ -10,6 +10,7 @@ import { defaultVoiceLabel } from '@/domain/edge-voices';
 import { useCharacters } from '@/hooks/use-characters';
 import { useGeneration } from '@/hooks/use-generation';
 import { useI18n } from '@/hooks/use-i18n';
+import { useProject } from '@/hooks/use-project';
 import type { StringKey } from '@/i18n';
 
 type Translate = (key: StringKey) => string;
@@ -27,6 +28,7 @@ const volumeLabel = (json: string, t: Translate) =>
 export default function CharactersScreen() {
   const params = useLocalSearchParams<{ id: string }>();
   const projectId = params.id;
+  const { project } = useProject(projectId);
   const characters = useCharacters(projectId);
   const generation = useGeneration(projectId);
   const { t } = useI18n();
@@ -181,7 +183,11 @@ export default function CharactersScreen() {
               ? characters.bindingFor(pickerTarget.characterId)?.voiceId ?? null
               : null
         }
-        onPreview={(voice) => void generation.previewVoice(voice.voiceId)}
+        onPreview={(voice) =>
+          void generation.previewVoice(voice.voiceId, {
+            title: t('voices.previewTitle', { voice: voice.name }),
+            artist: project?.title,
+          })}
         previewingVoiceId={generation.previewingVoiceId}
         onSelect={(voice) => {
           if (pickerTarget === 'narrator') {

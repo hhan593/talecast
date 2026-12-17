@@ -5,6 +5,7 @@
  * XHTML 去标签保留章节文本与 <h1-6>/<title> 标题；产物走现有导入管线
  * （title + fullText → 正则分章候选兜底）。
  */
+import { CommandFailure } from './errors';
 
 /** zip bomb 防护（v0.10.0）：单文件/累计解压文本字符上限（UTF-16 code units） */
 export const MAX_EPUB_ENTRY_CHARS = 4_000_000;
@@ -130,11 +131,11 @@ export function coverMime(path: string): string {
 export async function parseEpub(deps: EpubDeps, epubBytes: Uint8Array): Promise<EpubParseResult> {
   const containerXml = await deps.readFile('META-INF/container.xml');
   const opfPath = opfPathFromContainer(containerXml);
-  if (!opfPath) throw new Error('container.xml 缺少 OPF 路径');
+  if (!opfPath) throw new CommandFailure('epubMissingOpf');
   const opfDir = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/')) : '';
   const opfXml = await deps.readFile(opfPath);
   const opf = parseOpf(opfXml);
-  if (!opf) throw new Error('OPF 解析失败：缺少标题或 spine');
+  if (!opf) throw new CommandFailure('epubOpfInvalid');
 
   const chapters: EpubChapter[] = [];
   let totalChars = 0;
@@ -142,11 +143,11 @@ export async function parseEpub(deps: EpubDeps, epubBytes: Uint8Array): Promise<
     const path = resolveRelative(opfDir, href);
     const html = await deps.readFile(path);
     if (html.length > MAX_EPUB_ENTRY_CHARS) {
-      throw new Error(`EPUB 单文件解压体积异常（${path.slice(-40)}），已中止导入`);
+      throw new CommandFailure('epubEntryTooLarge', { path: path.slice(-40) });
     }
     totalChars += html.length;
     if (totalChars > MAX_EPUB_TOTAL_CHARS) {
-      throw new Error('EPUB 总解压体积超出上限，疑似异常文件，已中止导入');
+      throw new CommandFailure('epubTotalTooLarge');
     }
     const text = stripHtml(html)
       .split('\n')
@@ -158,6 +159,6 @@ export async function parseEpub(deps: EpubDeps, epubBytes: Uint8Array): Promise<
     const rawTitle = titleMatch ? stripHtml(titleMatch[1]).trim() : '';
     chapters.push({ title: rawTitle.length > 0 ? rawTitle : text.slice(0, 12), text });
   }
-  if (chapters.length === 0) throw new Error('EPUB 内没有可提取的文本内容');
+  if (chapters.length === 0) throw new CommandFailure('epubNoText');
   return { bookTitle: opf.bookTitle, chapters };
 }

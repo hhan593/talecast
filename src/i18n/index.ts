@@ -211,7 +211,8 @@ const zh = {
   // 阅读器（v0.17.1 接线）
   'reader.selectedChars': '已选中 {count} 字',
   'reader.segmentOf': '第 {index}/{total} 段',
-  'reader.segmentBadge': '{index}/{total} 段',
+  'reader.segmentTime': '第 {index}/{total} 段 · {position}/{duration}',
+  'reader.segmentTimeUnknown': '第 {index}/{total} 段 · {position}',
   'reader.segmentHint': '段级播放：当前段即高亮单元',
   'reader.narratorVoice': '旁白音色',
   'reader.voiceApplyHint': '更换后重新生成本章即可使用新音色',
@@ -303,6 +304,7 @@ const zh = {
   'characters.unbound': '未绑定',
   'characters.deleteConfirm': '删除未确认的角色候选「{name}」？',
   'characters.missing': '角色不存在或已被删除',
+  'characters.noProfile': '（无描述）',
   'characters.confirmedProtected': '已确认 · 人工保护中',
   'characters.unconfirmedCandidate': '未确认候选',
   'characters.voiceBinding': '音色绑定',
@@ -374,6 +376,7 @@ const zh = {
   'voices.refreshing': '刷新中…',
   'voices.refresh': '从 Edge 服务刷新音色列表',
   'voices.preview': '试听',
+  'voices.previewTitle': '试听 · {voice}',
   'voices.empty': '没有匹配的音色。点上方「刷新音色列表」从服务拉取；系统已内置常用中文音色，离线也可用。',
 } as const;
 
@@ -573,7 +576,8 @@ const en: Partial<Record<StringKey, string>> = {
   'errorBoundary.hint': 'If retrying does not help, restart the app. Your books and progress are safe.',
   'reader.selectedChars': '{count} chars selected',
   'reader.segmentOf': 'Segment {index}/{total}',
-  'reader.segmentBadge': '{index}/{total}',
+  'reader.segmentTime': 'Segment {index}/{total} · {position}/{duration}',
+  'reader.segmentTimeUnknown': 'Segment {index}/{total} · {position}',
   'reader.segmentHint': 'Segment playback: current segment is highlighted',
   'reader.narratorVoice': 'Narrator voice',
   'reader.voiceApplyHint': 'Re-generate this chapter to apply the new voice',
@@ -664,6 +668,7 @@ const en: Partial<Record<StringKey, string>> = {
   'characters.unbound': 'Not bound',
   'characters.deleteConfirm': 'Delete unconfirmed candidate "{name}"?',
   'characters.missing': 'Character not found or deleted',
+  'characters.noProfile': '(No description)',
   'characters.confirmedProtected': 'Confirmed · protected',
   'characters.unconfirmedCandidate': 'Unconfirmed candidate',
   'characters.voiceBinding': 'Voice binding',
@@ -732,6 +737,7 @@ const en: Partial<Record<StringKey, string>> = {
   'voices.refreshing': 'Refreshing…',
   'voices.refresh': 'Refresh voices from Edge',
   'voices.preview': 'Preview',
+  'voices.previewTitle': 'Preview · {voice}',
   'voices.empty': 'No matching voice. Tap refresh to fetch the latest list; common Chinese voices are bundled and work offline.',
 };
 

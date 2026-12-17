@@ -105,7 +105,7 @@
 
 **修法**：`previewSegment` 改用 `synthesizeWithTimeline`（适配器已实现）；或在生成复用音频时检查伴生 JSON 缺失并补写（需额外一次请求，成本较高，建议前者）。
 
-### 🟠 A10 锁屏 / 通知栏信息缺失，远程控制不全
+### ✅ A10 锁屏 / 通知栏信息缺失，远程控制不全（v0.22.x 已修复）
 
 - 适配器支持 `meta.title/artist`（`src/adapters/audio-track-player.ts:88-98`），但播放服务调 `load(filePath)` 从不传。
 - 组合根只注入了默认值 `defaultTitle: 'TaleCast'`（`src/container.tsx:78`）。
@@ -113,24 +113,33 @@
 
 后果：锁屏只有 "TaleCast"，没有章节名；通勤场景下无法盲操跳段。
 
-**修法**：`playChapter` / `loadAndPlay` 把章节标题与书名传给 `load`；`QueueItem` 增加展示字段；扩展 `Capability`（需在适配器里实现 Next/Prev 的语义映射）。
+**已修**：`playChapter` / `loadAndPlay` 传章节标题与书名（`src/services/playback.ts:201`/`486`，队列项带 `title`/`artist`）；`playStandalone` 增加可选 `meta` 并透传，试听（首段/音色样例）也带锁屏元数据；适配器已实现 `onNextRequested`/`onPrevRequested` 并映射到段队列。
 
-### 🟠 A11 段级 seek 是唯一粒度，没有段内定位与拖动预览
+### ✅ A11 段级 seek 是唯一粒度，没有段内定位与拖动预览（已修）
 
 - 听书面板的 slider `value={segmentIndex}`，`onPreview={() => undefined}`（`src/components/workbench/reader-view.tsx:1253-1271`）。
 - `seekToSegment(index, offsetMs)` 其实已支持段内偏移（`src/services/playback.ts:426`），但没有任何调用方传非零值。
 
 后果：一章内无法精确定位；进度条语义是"第几段"而不是"播了多少"，与用户对播放器的直觉不符。
 
-**修法**：slider 改为按累计时长比例映射（需要 `AudioPlayer` 暴露 duration/position 查询，目前端口没有，见 A12）；至少给 `onPreview` 接上真正的快速定位。
+**已修**：新增纯函数模块 `src/domain/listening.ts`（比例归一、章内进度映射、段内字符位移、偏移 → 段下标、`m:ss` 格式化），并把它接进播放服务与 UI：
 
-### 🟠 A12 适配器端口能力过窄，把限制传导到业务层
+- `PlaybackState` 增加 `segmentPositionMs` / `segmentDurationMs` / `chapterProgress`；段加载后回读 `getDuration()` 存进队列项（时长未知时退化为段起点，不拿 0 除出 `Infinity`）。
+- 进度回调按「段偏移 + 段内字符位移」推进 `chapterProgress`，仅在数值变化时写状态（不每秒整树重渲）。
+- 新 `seekToChapterOffset(projectId, chapterId, offset)`：按章内字符偏移二分反查段下标，再用段时长把字符比例换算回毫秒，委托 `seekToSegment(index, offsetMs)`；队列不属于该章时返回 `queueInterrupted`。
+- 听书面板滑条改为章内进度条（拖动只更新预览标签，松手才提交定位），右侧显示"第 N/M 段 · 位置/时长"；`ReaderSlider` 拒绝父级夺权（在 ScrollView 内拖动不会被判成滚动）并放大触控区。
+
+残余：段内毫秒仍由「字符比例 × 段时长」估算而非逐字时间戳反查（真值需 A9 的 `synthesizeWithTimeline` 路径），误差在 1 字以内。
+
+### 🟠 A12 适配器端口能力过窄，把限制传导到业务层（部分已修）
 
 `AudioPlayer` 端口缺少 position / duration 查询；回调是单槽位（`progressCb` / `endCb` 会被后来者覆盖，`src/adapters/audio-track-player.ts:124-138`）；`PlaybackQueueEnded` 只在 `event.position > 0` 时触发（`src/adapters/audio-track-player.ts:55-62`）。
 
 后果：无法实现"整章进度条 / 剩余时长 / 段内 seek 展示"；任何新增订阅方都会挤掉已有回调；极短音频（position 恒为 0）可能不推进段。
 
 **修法**：端口补 `getPosition()` / `getDuration()`；回调改多订阅者集合；`end` 判定改为"队列结束事件 + 状态为 Ended"双条件。
+
+**已修**：音色切换热更新（A7）时补的 `getPosition()` / `getDuration()` 端口已被消费——A11 的段时长回读与章内进度都走它；`onProgress` / `onNextRequested` / `onPrevRequested` 已改多订阅者集合，`PlaybackQueueEnded` 已是双条件判定（v0.22.x，见 commit 历史）。
 
 ### 🟠 A13 段落偏移回定位可能漂移
 
@@ -154,12 +163,12 @@
 
 **修法**：泵改为事件驱动（复用已有的 `jobActivityListeners`）；`inputHash` 按 `(chapterTextSha, bindingRevision, voicePlanJson)` 缓存；批量写入合并。
 
-### 🟡 A16 次要代码卫生
+### 🟡 A16 次要代码卫生（部分已修）
 
-- `queueOffsets` 在 `PlaybackState` 中定义，三处写入（`src/services/playback.ts:352`, `588`, `467`），但**只有测试在读**（`src/services/playback.test.ts:114-117`），UI 与播放逻辑零消费。
-- `EXPORTS_DIR_URI` 注释写"cache 沙盒内"，实际取的是 `documentDirectory`（`src/adapters/audio-export.ts:11-12`）；注释与代码不一致，容易在下一次改动时误导方向。
-- `src/services/generation.ts:390` 的 `// 命令 id 即任务 id` 注释在同一行重复出现了两次。
-- `src/services/backup.ts:226` 的 `kind: a.kind === 'underline' ? 'underline' : 'underline'` 两个分支相同（当前 `kind` 域内只有 `'underline'` 一个取值，所以不是 bug，但显然是想写类型收窄却没写成）。
+- `queueOffsets` 在 `PlaybackState` 中定义并写入，但**只有测试在读**（`src/services/playback.test.ts`）；UI 与播放逻辑零消费。删除会破坏测试断言，保留待后续评估。
+- ~~`EXPORTS_DIR_URI` 注释写"cache 沙盒内"，实际取 `documentDirectory`~~：注释已更正为 `documentDirectory/exports，非 cacheDirectory`。
+- ~~`src/services/generation.ts` 的 `// 命令 id 即任务 id` 注释重复~~：已归一为单处。
+- ~~`src/services/backup.ts` 的 `kind: a.kind === 'underline' ? 'underline' : 'underline'`~~：已改为 `kind: a.kind ?? 'underline'`。
 
 这些不影响功能，但属于"看代码时先被误导"的成本，建议随相邻修复顺手清掉。
 
@@ -214,19 +223,19 @@
 
 **修法**：按"收听会话（playback controller）"、"阅读器状态（排版/翻页）"、"制作面板（生成/导出）"三条变更轴拆分；播放相关逻辑收敛成 `useListeningSession` hook，既降低文件规模，也让 A2–A6 的修复有明确落点。
 
-### 🟡 B7 i18n 漏网
+### ✅ B7 i18n 漏网（v0.22.x 已修复）
 
 绕过错误码表的中文硬编码：`'音色已切换，任务已取消'`（`src/services/generation.ts:447`）、`'播放失败：...'`（`src/services/playback.ts:474`，`err('network', ...)` 直接给中文串）。英文用户会看到中文。
 
-**修法**：新增错误码条目走 `ERRORS` 表；把"硬编码文案"加进 lint（例如禁止 `err(` 的 message 参数含 CJK）。
+**已修**：`src/services` 与 `src/domain` 的界面错误文案全量迁入 `src/domain/errors.ts` 的 `ERRORS` 表（zh/en 双语）+ `errError`/`errorText`；适配器/领域层抛错改用 `CommandFailure(key, params)`（如 MOBI/EPUB 解析、LLM 网关）。lint 规则 `no-restricted-syntax` 已禁止 `err()` 的 message 参数含 CJK；`errors.test.ts` 保证每个键 zh/en 齐备。残余仅适配器内部断言与 fakes 的中文桩（用户不可见）。
 
-### 🟡 B8 接线层零测试
+### 🟠 B8 接线层零测试（部分已补）
 
 275 个测试集中在 domain / services（内存 fake），没有任何覆盖「组合根 → 服务 → 适配器」的装配正确性或 UI 调用参数正确性的测试。A1（jobId 当 chapterId）、B1（未注入 settingsRepository）都属于这一类：类型系统因为两边都是 `string` / 可选依赖而放行。
 
 **修法**：
 
-1. 组合根冒烟测试：用临时 SQLite + 假文件系统装配真实服务，跑一遍「导入 → 生成（fake TTS）→ 播放队列 → 导出」；不依赖原生模块。
+1. ~~组合根冒烟测试~~：已新增 `src/container-wiring.test.ts`，把关键装配与 UI 调用参数（`settingsRepository` 注入、导出传 `chapterId`、播放按章节选任务、试听带锁屏元数据）编码成回归断言；完整的「导入 → 生成 → 播放 → 导出」冒烟仍待补。
 2. 关键 ID 上 branded type（`ChapterId` / `JobId` / `ProjectId`），让 A1 这类错误在编译期暴露。
 3. 可选依赖改为"构造时断言"或由守卫测试检查组合根是否传入了必需能力。
 
@@ -257,9 +266,9 @@
 | 5 | 生成中播放 / 自动连播的显式状态与失败提示 | A4, A5 | 中，涉及状态机 |
 | 6 | 换音色影响面收敛 + 过期任务重试保护 | A7 | 中，涉及生成服务 |
 | 7 | 试听时间线 + 段落偏移持久化 + 硬切优化 | A9, A13, A14 | 中 |
-| 8 | 端口补 position/duration、多订阅者、锁屏元数据 | A10, A11, A12 | 中高，涉及原生适配器 |
+| 8 | ~~端口补 position/duration、多订阅者、锁屏元数据~~（A10/A12 端口与多订阅者已落地，A11 章内进度条与段内定位已修） | A10, A11, A12 | 中高，涉及原生适配器 |
 | 9 | 净化语义定案（展示映射 or 生成侧接入） | B1 | 高，需要产品决策 |
-| 10 | 组合根冒烟测试 + branded ID + lint 规则 | B8, B7 | 低，但收益最大 |
+| 10 | ~~组合根冒烟测试 + branded ID + lint 规则~~（B7 错误码化 + 关键接线守卫已落地，branded ID 与全链路冒烟待续） | B8, B7 | 低，但收益最大 |
 | 11 | 资源 GC、封面目录、预生成性能 | A15, A16, B3 | 低 |
 
 第 1、2 项建议先做成两个独立 PR；第 3 项开始建议先补第 10 项的冒烟测试，避免修一处坏另一处。

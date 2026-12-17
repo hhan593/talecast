@@ -9,6 +9,7 @@ import { characterProfileText } from '@/domain/character';
 import { useCharacters } from '@/hooks/use-characters';
 import { useGeneration } from '@/hooks/use-generation';
 import { useI18n } from '@/hooks/use-i18n';
+import { useProject } from '@/hooks/use-project';
 import type { StringKey } from '@/i18n';
 
 type Translate = (key: StringKey) => string;
@@ -27,6 +28,7 @@ export default function CharacterDetailScreen() {
   const params = useLocalSearchParams<{ id: string; characterId: string }>();
   const projectId = params.id;
   const router = useRouter();
+  const { project } = useProject(projectId);
   const characters = useCharacters(projectId);
   const generation = useGeneration(projectId);
   const { t } = useI18n();
@@ -156,7 +158,11 @@ export default function CharacterDetailScreen() {
         refreshing={characters.busy}
         onRefresh={() => void characters.refreshVoices()}
         selectedVoiceId={binding?.voiceId ?? null}
-        onPreview={(voice) => void generation.previewVoice(voice.voiceId)}
+        onPreview={(voice) =>
+          void generation.previewVoice(voice.voiceId, {
+            title: t('voices.previewTitle', { voice: voice.name }),
+            artist: project?.title,
+          })}
         previewingVoiceId={generation.previewingVoiceId}
         onSelect={(voice) => void characters.bindCharacter(character.id, voice.voiceId)}
         onClose={() => setPickerVisible(false)}

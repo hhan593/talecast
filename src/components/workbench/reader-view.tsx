@@ -38,6 +38,7 @@ import {
 } from '@/domain/reader';
 
 import { sliceStyledText } from '@/domain/annotations';
+import { formatClock } from '@/domain/listening';
 import { READER_THEMES, THEME_CYCLE, type ReaderThemeKey } from '@/domain/reader-theme';
 import type { Paragraph } from '@/domain/source';
 import type { VoiceRecord } from '@/domain/types';
@@ -169,8 +170,14 @@ export interface ReaderViewProps {
   autoScrollStep: number;
   autoScrollSpeedLabel: string;
   onCycleAutoScroll(): void;
-  /** 播放段级滑条：松手提交跨段跳转（拖动过程只更新预览，不反复加载音频） */
-  onSeekSegment(index: number): void;
+  /** 章内收听进度（A11）：进度条按「章内字符偏移」拖动，松手提交段内定位 */
+  progressMin: number;
+  progressMax: number;
+  progressValue: number;
+  onSeekProgress(offset: number): void;
+  /** 当前段内已播毫秒 / 段时长（段内进度提示；时长未知为 null） */
+  segmentPositionMs: number;
+  segmentDurationMs: number | null;
   /** 滚动模式点击正文：滚屏运行时暂停/恢复 */
   onScrollTap(): void;
   /** 字体族：衬线/黑体/系统 */
@@ -664,8 +671,8 @@ export function ReaderView(props: ReaderViewProps) {
 
   // 章节拖动预览（拖动中显示目标章名，松手跳章）
   const [seekPreview, setSeekPreview] = useState<number | null>(null);
-  // 播放段拖动预览：拖动只改标签，松手才真正 seek（避免逐帧 load/play 竞态）
-  const [segmentPreview, setSegmentPreview] = useState<number | null>(null);
+  // 收听进度拖动预览（A11）：拖动只改滑条与标签，松手才真正定位（避免逐帧 load/play 竞态）
+  const [progressPreview, setProgressPreview] = useState<number | null>(null);
   // 旁白音色选择（issue #124）：从听书面板打开 VoicePickerSheet
   const [voicePickerOpen, setVoicePickerOpen] = useState(false);
   const percent =
@@ -1257,26 +1264,40 @@ export function ReaderView(props: ReaderViewProps) {
       {props.playingThisChapter && props.segmentCount > 0 ? (
         <View className="flex-row items-center gap-2">
           <Text className={`text-[10px] ${theme.muted}`}>{t('reader.play')}</Text>
+          {/* 收听进度条（A11）：按章内字符偏移拖动，松手定位到段内位置 */}
           <ReaderSlider
-            value={props.segmentIndex}
-            max={Math.max(props.segmentCount - 1, 0)}
+            value={
+              progressPreview === null
+                ? props.progressValue
+                : progressPreview
+            }
+            max={Math.max(props.progressMax - props.progressMin, 0)}
+            height={40}
             trackColor={theme.mutedHex}
             fillColor={theme.textHex}
             thumbColor={theme.actionHex}
-            onPreview={(index) => setSegmentPreview(index)}
-            onCommit={(index) => {
-              setSegmentPreview(null);
-              if (index !== props.segmentIndex) {
+            onPreview={(offset) => setProgressPreview(offset)}
+            onCommit={(offset) => {
+              setProgressPreview(null);
+              if (offset !== props.progressValue) {
                 hapticLight();
-                props.onSeekSegment(index);
+                props.onSeekProgress(props.progressMin + offset);
               }
             }}
           />
-          <Text className={`text-[10px] ${theme.muted}`}>
-            {t('reader.segmentBadge', {
-              index: (segmentPreview ?? props.segmentIndex) + 1,
-              total: props.segmentCount,
-            })}
+          <Text className={`w-[96px] text-right text-[10px] ${theme.muted}`} numberOfLines={1}>
+            {props.segmentDurationMs !== null
+              ? t('reader.segmentTime', {
+                  index: props.segmentIndex + 1,
+                  total: props.segmentCount,
+                  position: formatClock(props.segmentPositionMs),
+                  duration: formatClock(props.segmentDurationMs),
+                })
+              : t('reader.segmentTimeUnknown', {
+                  index: props.segmentIndex + 1,
+                  total: props.segmentCount,
+                  position: formatClock(props.segmentPositionMs),
+                })}
           </Text>
         </View>
       ) : (

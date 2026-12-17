@@ -4,15 +4,21 @@ import { StyleSheet, View, type GestureResponderEvent } from 'react-native';
 /**
  * 阅读器章节拖动条（v0.8.0 P1-②）：纯 Responder 手势实现（不引入原生 Slider 依赖）。
  * 拖动中 onPreview 实时回报位置（父级显示章名预览），松手 onCommit 跳章。
+ *
+ * 收听进度（A11）：面板内的拖动条会落在可滚动容器里，默认的
+ * onResponderTerminationRequest 允许父级（ScrollView）在移动中夺走 responder，
+ * 表现为拖到一半松手/手柄回弹；这里显式拒绝让出，保证整段拖动连续。
  */
 interface ReaderSliderProps {
   /** 当前值（0 起） */
   value: number;
-  /** 最大值（章节数-1；单章时传 0 禁用拖动） */
+  /** 最大值（章节数-1；章内进度条传章内偏移跨度；0 时禁用拖动） */
   max: number;
   trackColor: string;
   fillColor: string;
   thumbColor: string;
+  /** 触控条高度（默认 36；收听进度条放大触控区） */
+  height?: number;
   /** 拖动中（含按下）实时位置 */
   onPreview(index: number): void;
   /** 松手提交跳转 */
@@ -63,6 +69,8 @@ export function ReaderSlider(props: ReaderSliderProps) {
       committed.current = true;
       props.onCommit(indexFrom(event));
     },
+    // 拖动条在 ScrollView 内：不接受父级夺权，否则移动几像素就被判成滚动
+    onResponderTerminationRequest: () => false,
     // 手势被系统打断（来电/通知）时按最后预览位置提交，避免父级预览态卡住或跳转丢失
     onResponderTerminate: () => {
       if (props.max <= 0) return;
@@ -78,7 +86,8 @@ export function ReaderSlider(props: ReaderSliderProps) {
 
   return (
     <View
-      style={styles.trackWrap}
+      style={[styles.trackWrap, props.height !== undefined ? { height: props.height } : null]}
+      hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
       onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
       {...responderProps}
     >

@@ -53,9 +53,9 @@ describe('buildSegmentPlan', () => {
 describe('assertJobStartable', () => {
   it('三类前置：章节存在、已绑定、无活动任务', () => {
     expect(assertJobStartable({ chapterExists: true, hasVoiceBinding: true, activeJobExists: false })).toBeNull();
-    expect(assertJobStartable({ chapterExists: false, hasVoiceBinding: true, activeJobExists: false })).toMatch(/章节不存在/);
-    expect(assertJobStartable({ chapterExists: true, hasVoiceBinding: false, activeJobExists: false })).toMatch(/绑定音色/);
-    expect(assertJobStartable({ chapterExists: true, hasVoiceBinding: true, activeJobExists: true })).toMatch(/进行中/);
+    expect(assertJobStartable({ chapterExists: false, hasVoiceBinding: true, activeJobExists: false })).toBe('chapterMissing');
+    expect(assertJobStartable({ chapterExists: true, hasVoiceBinding: false, activeJobExists: false })).toBe('voiceBindingMissing');
+    expect(assertJobStartable({ chapterExists: true, hasVoiceBinding: true, activeJobExists: true })).toBe('jobRunning');
   });
 });
 

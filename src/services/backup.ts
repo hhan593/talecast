@@ -5,7 +5,7 @@ import type {
   ProjectRepository,
   SettingsRepository,
 } from '@/domain/ports';
-import { errError, errorMessage, err, ok, type Result } from '@/domain/result';
+import { errError, errorMessage, ok, type Result } from '@/domain/result';
 
 /**
  * JSON 数据备份（RE-4⑤）：导出书架+偏好+书签+划线笔记为可读 JSON，文件分享。
@@ -120,7 +120,7 @@ export function createBackupService(deps: BackupDeps) {
         await deps.share({ name: filename, content: JSON.stringify(backup.value, null, 2) });
         return ok(null);
       } catch (error) {
-        return err('storage', `备份分享失败：${errorMessage(error)}`);
+        return errError('shareFailed', { reason: errorMessage(error) });
       }
     },
 

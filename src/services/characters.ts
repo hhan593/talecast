@@ -1,4 +1,5 @@
 import { resolveIdempotent, type Command } from '@/domain/commands';
+import { CommandFailure } from '@/domain/errors';
 import type {
   CharacterRepository,
   LlmGateway,
@@ -7,7 +8,7 @@ import type {
   RequestLogRepository,
   SourceFileStore,
 } from '@/domain/ports';
-import { errError, errorMessage, err, ok, remoteErrorCode, type Result } from '@/domain/result';
+import { errError, errorMessage, llmError, ok, type Result } from '@/domain/result';
 import type { CharacterRecord } from '@/domain/types';
 
 export interface CharactersDeps {
@@ -37,7 +38,7 @@ function parseCharacterJson(raw: string): { name: string; aliases?: string[]; pr
   const start = cleaned.indexOf('{');
   const end = cleaned.lastIndexOf('}');
   if (start === -1 || end === -1 || end <= start) {
-    throw new Error('模型未返回可解析的 JSON');
+    throw new CommandFailure('characterJsonUnparsable');
   }
   const parsed = JSON.parse(cleaned.slice(start, end + 1)) as {
     characters?: { name?: string; aliases?: string[]; profile?: string }[];
@@ -77,14 +78,14 @@ export function createCharactersService(deps: CharactersDeps) {
         } catch (error) {
           const message = errorMessage(error);
           await deps.requestLogRepository.log('llm', false, message.slice(0, 200));
-          return err(remoteErrorCode(error), message);
+          return llmError(error);
         }
 
         let candidates: { name: string; aliases?: string[]; profile?: string }[];
         try {
           candidates = parseCharacterJson(raw);
         } catch (error) {
-          return err('invalid', `角色抽取结果解析失败：${errorMessage(error)}`);
+          return errError('characterParseFailed', { reason: errorMessage(error) });
         }
 
         const existing = await deps.characterRepository.list(command.projectId);
