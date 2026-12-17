@@ -48,7 +48,7 @@
 
 **修法**：抽 `applyPlayerSettings()`（rate/volume），`loadAndPlay` / `seekToSegment` / `playStandalone` 共用唯一出口；`setRate` 也走同一处。
 
-### 🔴 A4 "边生成边播"静默卡死 30 秒
+### ✅ A4 "边生成边播"静默卡死 30 秒（已修）
 
 - `playChapter` 允许把尚未生成的段放进队列（`allowRunningJob: true`，`src/services/playback.ts:337-355`）。
 - `ensureItemFilePath` 最多等 30 秒（`waitForSegmentReady` 默认超时，`src/services/generation.ts:453`），等不到只把状态置为 `idle`（`src/services/playback.ts:142-148`, `157-160`）。
@@ -57,6 +57,14 @@
 后果：点了播放，没声音，也没有任何解释；失败任务留下的 `filePath: null` 段会一直挂在队列里，后续 seek 会继续等 30 秒。
 
 **修法**：新增显式 `waiting` 状态（UI 显示"正在合成第 N 段…"）；等待超时转为 `error` 并返回失败；`buildQueue` 过滤 `status === 'failed'` 的段。
+
+**已修**：三条修法全部落地，并补上"段尾不干等"这一层。
+
+- 显式等待态：`PlaybackState.status` 增加 `'waiting'`，并新增 `pendingSegmentIndex`（等待中的段下标）。听书面板在等待时显示 `reader.waitingSegment`（"正在合成第 {index}/{total} 段…"，zh/en 齐备），听书悬浮球同样切到等待图标；等待结束/失败/暂停/停止、以及换音色后队列作废（`handleBindingsChanged` 早退分支）都会清空 `pendingSegmentIndex`，不会在空队列上卡成永久"正在合成第 N 段"。
+- 段尾预取（本轮补齐的核心）：起播某段时就为下一段订阅"段就绪"事件（`startPrefetch`，窗口 `PREFETCH_TIMEOUT_MS = 30s`）。段尾 `onPlaybackEnd → loadAndPlay(next)` 直接复用这次等待，正常情况下下一段已在后台等好；复用等待再收一个 `SEEK_WAIT_MS = 10s` 的上限（`waitWithLimit`），随后只做一次即时复查就落回 `audioWaitFailed`——段尾的无声等待上限由旧行为的 30 秒降为 10 秒，且大多数情况下为 0。
+- 错误化而非静默：`waitForSegmentReady` 返回 `null` 时 `playChapter` 返回 `errError('audioWaitFailed')`（`'network'` 码），状态回落 `idle` 且 `state.error` 经页面 toast 透出；`buildQueue` 过滤 `status === 'failed'` 与 `filePath === null` 的段，失败段不会再挂在队列里被 seek 反复等 30 秒。
+
+残余：跳段/进度定位（`seekToSegment`）的前台等待仍走 `waitForSegmentReady`，但窗口已从默认 30 秒收敛到 `SEEK_WAIT_MS = 10s`（先即时查一次、未就绪再等一次，不叠加两次），未就绪即返回 `seekNotReady`——比原先"拖了没反应"短，但仍不是"边生成边播"意义上的零等待；真零等待需生成侧按段优先级重排（属 A15 的成本问题）。
 
 ### 🔴 A5 自动连播遇到"下一章没生成"静默停止
 
@@ -263,7 +271,7 @@
 | 2 | 修备份书签往返 + 删除书籍级联清理 | A8, B2 | 低，数据安全 |
 | 3 | 收听会话落库与恢复（含"继续收听"入口） | A2 | 中，涉及阅读/播放两侧 |
 | 4 | 倍速统一应用点 + 睡眠定时单一真相源 | A3, A6 | 低 |
-| 5 | 生成中播放 / 自动连播的显式状态与失败提示 | A4, A5 | 中，涉及状态机 |
+| 5 | ~~生成中播放的显式状态与失败提示~~（A4 已修：waiting + 待合成段号 + 段尾预取 + 失败错误化）/ 自动连播失败提示 | A4, A5 | 中，涉及状态机 |
 | 6 | 换音色影响面收敛 + 过期任务重试保护 | A7 | 中，涉及生成服务 |
 | 7 | 试听时间线 + 段落偏移持久化 + 硬切优化 | A9, A13, A14 | 中 |
 | 8 | ~~端口补 position/duration、多订阅者、锁屏元数据~~（A10/A12 端口与多订阅者已落地，A11 章内进度条与段内定位已修） | A10, A11, A12 | 中高，涉及原生适配器 |

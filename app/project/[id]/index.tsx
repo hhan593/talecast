@@ -611,6 +611,7 @@ export default function ProjectWorkbenchScreen() {
         playbackStatus={playback.state.status}
         playbackRate={playback.state.rate}
         segmentIndex={playback.state.segmentIndex}
+        pendingSegmentIndex={playback.state.pendingSegmentIndex}
         segmentCount={playback.state.segmentCount}
         chapterIndex={Math.max(chapterIndex, 0)}
         chapterCount={chapters.length}
