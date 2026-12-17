@@ -130,6 +130,8 @@ export interface ReaderViewProps {
   playbackStatus: 'idle' | 'waiting' | 'playing' | 'paused' | 'done';
   playbackRate: number;
   segmentIndex: number;
+  /** 段尾推进中正在等待合成的段下标（A4；null=不在等待） */
+  pendingSegmentIndex: number | null;
   segmentCount: number;
   /** 恢复阅读位置的初始偏移（paged 模式按页首回位） */
   initialOffset: number;
@@ -685,6 +687,14 @@ export function ReaderView(props: ReaderViewProps) {
   const playingHere = props.playingThisChapter && props.playbackStatus === 'playing';
   const pausedHere = props.playingThisChapter && props.playbackStatus === 'paused';
   const waitingHere = props.playingThisChapter && props.playbackStatus === 'waiting';
+  // 等待哪个段（A4）：pendingSegmentIndex 为段下标，0 起的 0 需要与 null 区分
+  const waitingLabel =
+    props.pendingSegmentIndex !== null && props.segmentCount > 0
+      ? t('reader.waitingSegment', {
+          index: props.pendingSegmentIndex + 1,
+          total: props.segmentCount,
+        })
+      : t('reader.waitingForAudio');
 
   // ---------------------------------------------------------------- 片段构造
 
@@ -1216,7 +1226,8 @@ export function ReaderView(props: ReaderViewProps) {
           </Pressable>
         ) : waitingHere ? (
           <View className="flex-row items-center gap-1.5 rounded-xl px-4 py-2 bg-raised dark:bg-raised-night">
-            <Text className="text-[11px] text-muted dark:text-muted-night">{t('reader.waitingForAudio')}</Text>
+            <Ionicons name="hourglass-outline" size={14} color={theme.mutedHex} />
+            <Text className="text-[11px] text-muted dark:text-muted-night">{waitingLabel}</Text>
           </View>
         ) : pausedHere ? (
           <Pressable
@@ -1670,9 +1681,9 @@ export function ReaderView(props: ReaderViewProps) {
           delayLongPress={400}
         >
           <Ionicons
-            name={playingHere ? 'headset' : 'headset-outline'}
+            name={waitingHere ? 'hourglass-outline' : playingHere ? 'headset' : 'headset-outline'}
             size={21}
-            color={playingHere ? theme.actionHex : theme.textHex}
+            color={playingHere ? theme.actionHex : waitingHere ? theme.mutedHex : theme.textHex}
           />
         </Pressable>
       ) : null}

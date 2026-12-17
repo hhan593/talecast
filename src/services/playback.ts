@@ -23,6 +23,8 @@ export interface PlaybackState {
   status: 'idle' | 'waiting' | 'playing' | 'paused' | 'done';
   /** 当前段（0 起，对应段队列） */
   segmentIndex: number;
+  /** 段尾推进时正在等待合成的段下标（A4；null=不在等待） */
+  pendingSegmentIndex: number | null;
   segmentCount: number;
   /** 当前段在全文中的起始字符偏移（正文高亮映射） */
   segmentStartOffset: number | null;
@@ -83,12 +85,21 @@ export const PLAYBACK_RATES = [0.8, 1.0, 1.2, 1.5, 2.0] as const;
 const FADE_STEPS = 5;
 const FADE_STEP_MS = 600;
 
+/**
+ * 段尾预取窗口（A4）：当前段起播时就为下一段订阅"就绪"事件，
+ * 段尾推进直接复用这次等待，不再在无声处从零等 30 秒。
+ */
+const PREFETCH_TIMEOUT_MS = 30_000;
+/** 段跳转/进度定位的前台等待窗口（A4）：未生成时尽快给出明确错误，不干等 30 秒 */
+const SEEK_WAIT_MS = 10_000;
+
 export function createPlaybackService(deps: PlaybackDeps) {
   let state: PlaybackState = {
     projectId: null,
     chapterId: null,
     status: 'idle',
     segmentIndex: 0,
+    pendingSegmentIndex: null,
     segmentCount: 0,
     segmentStartOffset: null,
     segmentPositionMs: 0,
@@ -103,6 +114,8 @@ export function createPlaybackService(deps: PlaybackDeps) {
     error: null };
   const listeners = new Set<(state: PlaybackState) => void>();
   let queue: QueueItem[] = [];
+  /** 段尾预取（A4）：队列项 → 已在后台订阅的"段就绪"等待，段尾推进时复用 */
+  const prefetchWaiters = new Map<QueueItem, Promise<string | null>>();
   let queueProjectId: string | null = null;
   /** 当前队列所属章节的全文偏移区间（章内进度换算用） */
   let queueChapterStart: number | null = null;
@@ -202,12 +215,84 @@ export function createPlaybackService(deps: PlaybackDeps) {
     return null;
   }
 
-  async function ensureItemFilePath(item: QueueItem, expectedEpoch: number): Promise<string | null> {
+  async function ensureItemFilePath(
+    item: QueueItem,
+    expectedEpoch: number,
+    timeoutMs?: number,
+  ): Promise<string | null> {
     if (item.filePath) return item.filePath;
-    const readyPath = await deps.generationService?.waitForSegmentReady?.(item.jobId, item.ordinal);
+    if (timeoutMs === undefined) {
+      // 段尾推进（A4）：复用起播时已订阅的就绪事件，不在无声处从零等 30 秒
+      const prefetched = prefetchWaiters.get(item);
+      if (prefetched) {
+        // 预取已经在"当前段还在播"时跑了；段尾最多再让用户听 10 秒静音
+        const prefetchedPath = await waitWithLimit(prefetched, SEEK_WAIT_MS);
+        prefetchWaiters.delete(item);
+        if (expectedEpoch !== playbackEpoch) return null;
+        if (item.filePath) return item.filePath;
+        if (prefetchedPath) {
+          item.filePath = prefetchedPath;
+          return prefetchedPath;
+        }
+        // 预取窗口内没等到：做一次立即复查，绝不再叠加一次长等待
+        return takeReadyPath(item, expectedEpoch, 0);
+      }
+      return takeReadyPath(item, expectedEpoch, undefined);
+    }
+    // 前台调用（段跳转/进度定位）：先即时查一次，未就绪再按前台窗口等一次（不叠加 30 秒）
+    const immediate = await takeReadyPath(item, expectedEpoch, 0);
+    if (immediate) return immediate;
+    return takeReadyPath(item, expectedEpoch, timeoutMs);
+  }
+
+  /** 向生成服务要段路径（`timeoutMs` 为等待窗口，0 = 只即时查一次） */
+  async function takeReadyPath(
+    item: QueueItem,
+    expectedEpoch: number,
+    timeoutMs: number | undefined,
+  ): Promise<string | null> {
+    const readyPath = await deps.generationService?.waitForSegmentReady?.(
+      item.jobId,
+      item.ordinal,
+      timeoutMs,
+    );
     if (expectedEpoch !== playbackEpoch || !readyPath) return null;
     item.filePath = readyPath;
     return readyPath;
+  }
+
+  /** 给等待套一个上限；超时返回 null（底层等待不取消，只是不再等它） */
+  function waitWithLimit<T>(promise: Promise<T>, timeoutMs: number): Promise<T | null> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(null), timeoutMs);
+      void promise.then((value) => {
+        clearTimeout(timer);
+        resolve(value);
+      });
+    });
+  }
+
+  /**
+   * 段尾预取（A4）：当前段起播时就为下一段订阅"就绪"事件。
+   * 段尾推进直接复用这次等待（`prefetchWaiters`），不再在无声处从零等 30 秒；
+   * 预取窗口内的失败/超时同样会落回 `audioWaitFailed` 的明确错误态。
+   */
+  function startPrefetch(fromIndex: number): void {
+    const next = queue[fromIndex + 1];
+    if (!next || next.filePath) return;
+    if (prefetchWaiters.has(next)) return;
+    const wait = Promise.resolve(
+      deps.generationService?.waitForSegmentReady?.(next.jobId, next.ordinal, PREFETCH_TIMEOUT_MS) ?? null,
+    ).catch(() => null);
+    prefetchWaiters.set(next, wait);
+    void wait.then((path) => {
+      if (path) next.filePath = path;
+    });
+  }
+
+  /** 队列更换/停止时丢弃预取订阅结果（等待本身不可取消，但不再被消费） */
+  function clearPrefetches(): void {
+    prefetchWaiters.clear();
   }
 
   async function loadAndPlay(index: number, startOffsetMs = 0): Promise<Result<null>> {
@@ -217,14 +302,15 @@ export function createPlaybackService(deps: PlaybackDeps) {
     pendingReloadIndex = null;
     const item = queue[index];
     if (!item) return errError('noQueue');
-    // 段未生成完时明确进入等待态，不再把「正在生成」误显示成「播放中」
-    setState({ status: 'waiting', error: null });
+    // 段未生成完时明确进入等待态，不再把「正在生成」误显示成「播放中」；
+    // pendingSegmentIndex 让 UI 能显示"正在合成第 N 段"（A4）
+    setState({ status: 'waiting', error: null, pendingSegmentIndex: item.filePath ? null : index });
     const filePath = await ensureItemFilePath(item, expectedEpoch);
     if (expectedEpoch !== playbackEpoch) return ok(null);
     if (!filePath) {
       const failure = errError('audioWaitFailed');
       const message = failure.ok ? '' : failure.error.message;
-      setState({ status: 'idle', wordHighlight: null, error: message });
+      setState({ status: 'idle', wordHighlight: null, error: message, pendingSegmentIndex: null });
       return failure;
     }
     // 词级时间线随段加载（v0.13.0）：伴生 JSON 读取失败视为无卡拉OK
@@ -250,12 +336,14 @@ export function createPlaybackService(deps: PlaybackDeps) {
     setState({
       status: 'playing',
       segmentIndex: index,
+      pendingSegmentIndex: null,
       segmentStartOffset: item.startOffset,
       segmentPositionMs: startOffsetMs,
       segmentDurationMs: item.durationMs,
       chapterProgress: chapterProgressFor(index, startOffsetMs),
       error: null });
     persistPosition(item.ordinal, startOffsetMs);
+    startPrefetch(index);
     return ok(null);
   }
 
@@ -301,17 +389,17 @@ export function createPlaybackService(deps: PlaybackDeps) {
       if (sleepMode === 'segment') {
         // 睡眠"播完本段"：暂停并清除
         void deps.audioPlayer.pause().catch(() => undefined);
-        setState({ status: 'paused' });
+        setState({ status: 'paused', pendingSegmentIndex: null });
         cancelSleepTimerInternal();
         return;
       }
       loadAndPlay(next).catch((error) => {
         // 下一段文件被删/播放器报错：终止播放并暴露状态（issue #40）
-        setState({ status: 'idle', wordHighlight: null });
+        setState({ status: 'idle', wordHighlight: null, pendingSegmentIndex: null });
         console.error('[playback] 段推进失败', error);
       });
     } else {
-      setState({ status: 'done' });
+      setState({ status: 'done', pendingSegmentIndex: null });
       if (sleepMode === 'chapter') {
         // 睡眠"播完本章"：章末不自动连播，清除后暂停
         cancelSleepTimerInternal();
@@ -373,6 +461,7 @@ export function createPlaybackService(deps: PlaybackDeps) {
     const project = deps.projectRepository ? await deps.projectRepository.get(projectId) : null;
 
     let cursor = 0;
+    clearPrefetches();
     queue = [];
     for (const segment of segments) {
       const found = chapterText.indexOf(segment.text, cursor);
@@ -446,6 +535,8 @@ export function createPlaybackService(deps: PlaybackDeps) {
       segmentCount: queue.length,
       status: 'waiting',
       segmentIndex: startIndex,
+      // 起播段未生成时同样是"正在合成第 N 段"（A4）；已生成则为 null
+      pendingSegmentIndex: queue[startIndex].filePath ? null : startIndex,
       segmentStartOffset: queue[startIndex].startOffset,
       segmentPositionMs: startOffsetMs,
       segmentDurationMs: null,
@@ -486,7 +577,7 @@ export function createPlaybackService(deps: PlaybackDeps) {
       }
       return;
     }
-    setState({ status: 'paused' });
+    setState({ status: 'paused', pendingSegmentIndex: null });
     // 到期即完成：清睡眠状态 + 恢复音量（issue #37）；音量恢复由此处统一负责，
     // 不再在 pause() 后重复 setVolume(1)（此前两次调用只是被测试断言掩盖）
     cancelSleepTimerInternal();
@@ -507,7 +598,7 @@ export function createPlaybackService(deps: PlaybackDeps) {
     async pause(): Promise<void> {
       playbackEpoch += 1;
       await deps.audioPlayer.pause();
-      setState({ status: 'paused' });
+      setState({ status: 'paused', pendingSegmentIndex: null });
     },
 
     async resume(): Promise<void> {
@@ -522,7 +613,7 @@ export function createPlaybackService(deps: PlaybackDeps) {
         return;
       }
       await deps.audioPlayer.play();
-      setState({ status: 'playing' });
+      setState({ status: 'playing', pendingSegmentIndex: null });
     },
 
     /** 点段跳转 / 拖动进度到某段起点 */
@@ -534,9 +625,16 @@ export function createPlaybackService(deps: PlaybackDeps) {
       pendingReloadIndex = null;
       const clamped = Math.min(Math.max(index, 0), queue.length - 1);
       const item = queue[clamped];
-      const filePath = await ensureItemFilePath(item, expectedEpoch);
+      // 段跳转的前台等待（A4）：未生成的段尽快给明确错误，不让用户干等 30 秒无声
+      const filePath = await ensureItemFilePath(item, expectedEpoch, SEEK_WAIT_MS);
       if (expectedEpoch !== playbackEpoch) return ok(null);
-      if (!filePath) return errError('seekNotReady');
+      if (!filePath) {
+        // 跳段失败也要可见（A4）：hook 级 error 无人消费，只有 state.error 会经 toast 透出
+        const failure = errError('seekNotReady');
+        const message = failure.ok ? '' : failure.error.message;
+        setState({ error: message });
+        return failure;
+      }
       if (clamped === state.segmentIndex && offsetMs > 0) {
         await deps.audioPlayer.seek(offsetMs);
         await readSegmentDuration(item, expectedEpoch);
@@ -557,10 +655,12 @@ export function createPlaybackService(deps: PlaybackDeps) {
       setState({
         segmentIndex: clamped,
         status: 'playing',
+        pendingSegmentIndex: null,
         segmentStartOffset: item.startOffset,
         segmentPositionMs: offsetMs,
         segmentDurationMs: item.durationMs,
         chapterProgress: chapterProgressFor(clamped, offsetMs) });
+      startPrefetch(clamped);
       return ok(null);
     },
 
@@ -598,12 +698,14 @@ export function createPlaybackService(deps: PlaybackDeps) {
       invalidateFadeForNewPlayback();
       playbackEpoch += 1;
       pendingReloadIndex = null;
+      clearPrefetches();
       queue = [];
       setState({
         projectId: null,
         chapterId: null,
         status: 'playing',
         segmentIndex: 0,
+        pendingSegmentIndex: null,
         segmentCount: 0,
         segmentStartOffset: null,
         segmentPositionMs: 0,
@@ -701,6 +803,11 @@ export function createPlaybackService(deps: PlaybackDeps) {
         if (queueProjectId === projectId) {
           queue = [];
           queueProjectId = null;
+          queueChapterStart = null;
+          queueChapterEnd = null;
+          clearPrefetches();
+          // 队列作废后等待态必须同步退出：否则空队列上 UI 会永久停在「正在合成第 N/M 段」（A4）
+          if (state.status === 'waiting') setState({ status: 'idle', pendingSegmentIndex: null });
         }
         return;
       }
@@ -756,14 +863,17 @@ export function createPlaybackService(deps: PlaybackDeps) {
       playbackEpoch += 1;
       switchToken += 1;
       pendingReloadIndex = null;
+      clearPrefetches();
       deps.audioPlayer.release();
       queue = [];
       queueChapterStart = null;
       queueChapterEnd = null;
       setState({
         status: 'idle',
+        projectId: null,
         chapterId: null,
         segmentIndex: 0,
+        pendingSegmentIndex: null,
         segmentCount: 0,
         segmentStartOffset: null,
         segmentPositionMs: 0,
