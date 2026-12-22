@@ -9,6 +9,24 @@ updates:
       interval: weekly
     ignore:
       - dependency-name: react-native-track-player
+      # ── Expo SDK 钉版策略（issue #83）────────────────────────────────
+      # 当前基线是 Expo SDK 58（`expo@~58.1.4` + 全部 `expo-*` 同 SDK 对齐）。
+      # Dependabot 的 SDK 59 潮（#189/#190/#191）属大版本迁移，合并后必然打穿
+      # CI 的 expo-doctor 门（"packages match versions required by installed Expo SDK"）。
+      # SDK 迁移只能由维护者带着整套依赖一次性做，故在依赖侧先挡住大版本跳；
+      # patch 与 SDK 内的小版本升级不受影响。
+      - dependency-name: expo
+        update-types: ['version-update:semver-major']
+      - dependency-name: expo-*
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@expo/*'
+        update-types: ['version-update:semver-major']
+      - dependency-name: babel-preset-expo
+        update-types: ['version-update:semver-major']
+      # react-native-web 由 SDK 58 钉在 ~0.21.x；0.22.0 是小版本跳却同样不匹配
+      # expo-doctor 要求，因此这里连小版本一起挡。
+      - dependency-name: react-native-web
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
   - package-ecosystem: github-actions
     directory: /
     schedule:
