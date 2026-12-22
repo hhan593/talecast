@@ -301,6 +301,6 @@ app/
 | 4.2 "非 UTF-8 中文编码（GB18030/GBK）首版明确拒绝" | 已支持 GBK/GB18030/Big5/Shift_JIS/UTF-16 等，BOM 优先 + 自动识别 + 手动覆盖 | v0.17.0，用户要求放宽 |
 | 4.1 生成前置"已分析、已绑定" | 旁白未绑定时自动绑定默认音色（`zh-CN-XiaoxiaoNeural`），LLM 角色抽取降为可选增强 | v0.17.1，前置条件无产品价值；内置离线音色目录保证断网可用 |
 
-当前质量门：`pnpm typecheck` 0 错误、`pnpm test` 342 项（44 文件）、`pnpm lint` 0 错误、`architecture.test.ts` 6 条守卫 + `container-wiring.test.ts` 接线守卫；CI 与 Release 两条工作流均已上线（tag 触发构建并注入版本号）。
+当前质量门：`pnpm typecheck` 0 错误、`pnpm test` 350 项（44 文件）、`pnpm lint` 0 错误、`architecture.test.ts` 6 条守卫 + `container-wiring.test.ts` 接线守卫（含 A4 段尾等待态与段尾预取）；CI 与 Release 两条工作流均已上线（tag 触发构建并注入版本号）。
 
 已完成待办（B7）：`src/services` 与 `src/domain` 的界面错误文案已全量错误码化——统一走 `src/domain/errors.ts` 的 `ERRORS` 表（zh/en 双语）+ `errError`/`errorText`，适配器/领域抛错走 `CommandFailure(key, params)`；lint 规则禁止 `err()` 直接传中文字面量。残余仅适配器内部断言（用户不可见）与 fakes 的中文桩。

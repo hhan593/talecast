@@ -55,4 +55,20 @@ describe('组合根与 UI 接线守卫（B8）', () => {
     const hook = await readSource('src/hooks/use-playback.ts');
     expect(hook).toContain('services.playback.seekToChapterOffset(projectId, chapterId, offset)');
   });
+
+  it('听书面板接段尾等待态与待合成段号（A4）', async () => {
+    const view = await readSource('src/components/workbench/reader-view.tsx');
+    // 等待态渲染用带段号的文案，而不是笼统的"等待音频就绪"
+    expect(view).toContain("t('reader.waitingSegment'");
+    expect(view).toContain('props.pendingSegmentIndex + 1');
+    const workbench = await readSource('app/project/[id]/index.tsx');
+    expect(workbench).toContain('pendingSegmentIndex={playback.state.pendingSegmentIndex}');
+    const service = await readSource('src/services/playback.ts');
+    expect(service).toContain('pendingSegmentIndex');
+    // 段尾预取：起播时就订阅下一段就绪，段尾推进复用该等待（不再从零等 30 秒）
+    expect(service).toMatch(/function startPrefetch/);
+    expect(service).toMatch(/startPrefetch\(index\)/);
+    const i18n = await readSource('src/i18n/index.ts');
+    expect(i18n).toContain("'reader.waitingSegment'");
+  });
 });

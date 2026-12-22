@@ -291,6 +291,243 @@ describe('P3 播放服务', () => {
     }
   });
 
+  it('段尾预取：起播当前段时就为下一段订阅就绪，段尾推进不再从零等 30 秒（A4）', async () => {
+    const s = await setupWithGeneratedChapter();
+    const job = (await s.generationStore.listJobsByChapter('p1', s.chapters[0].id))[0];
+    const segments = await s.generationStore.listSegments(job.id);
+    // 只留首段已生成：下一段在段尾推进前都处于"未就绪"
+    await s.generationStore.updateJob(job.id, { status: 'running', progress: 1 });
+    for (const segment of segments.slice(1)) {
+      await s.generationStore.updateSegment(segment.id, { status: 'pending', filePath: null });
+    }
+
+    const waits: { ordinal: number; timeoutMs: number | undefined }[] = [];
+    let resolvePrefetch: ((path: string | null) => void) | null = null;
+    const realWait = s.generation.waitForSegmentReady.bind(s.generation);
+    s.generation.waitForSegmentReady = (jobId: string, ordinal: number, timeoutMs?: number) => {
+      waits.push({ ordinal, timeoutMs });
+      // 0ms 窗口 = 立即复查（真实实现会立刻查一次存储层）
+      if (timeoutMs === 0) return Promise.resolve(null);
+      return new Promise<string | null>((resolve) => {
+        resolvePrefetch = resolve;
+      });
+    };
+    try {
+      const played = await s.playback.playChapter('p1', s.chapters[0].id);
+      expect(played.ok).toBe(true);
+      // 起播即完成预取订阅：等待的是下一段，窗口为段尾预取窗口（30s）而非前台 10s
+      expect(waits).toHaveLength(1);
+      expect(waits[0].ordinal).toBe(segments[1].ordinal);
+      expect(waits[0].timeoutMs).toBe(30_000);
+
+      // 下一段在段尾前就绪：段尾推进复用这次订阅，无需第二次等待
+      resolvePrefetch!('fake://audio/prefetched.mp3');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      s.audioPlayer.fireEnd();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(waits).toHaveLength(1);
+      expect(s.playback.getState().segmentIndex).toBe(1);
+      expect(s.playback.getState().status).toBe('playing');
+      expect(s.playback.getState().pendingSegmentIndex).toBeNull();
+    } finally {
+      s.generation.waitForSegmentReady = realWait;
+    }
+  });
+
+  it('段尾预取未就绪：等待中透出待合成段号，超时回到明确错误（A4）', async () => {
+    const s = await setupWithGeneratedChapter();
+    const job = (await s.generationStore.listJobsByChapter('p1', s.chapters[0].id))[0];
+    const segments = await s.generationStore.listSegments(job.id);
+    await s.generationStore.updateJob(job.id, { status: 'running', progress: 1 });
+    for (const segment of segments.slice(1)) {
+      await s.generationStore.updateSegment(segment.id, { status: 'pending', filePath: null });
+    }
+
+    const waitingSnapshots: { status: string; pendingSegmentIndex: number | null }[] = [];
+    s.playback.subscribe((state) => waitingSnapshots.push({ status: state.status, pendingSegmentIndex: state.pendingSegmentIndex }));
+    const original = s.generation.waitForSegmentReady.bind(s.generation);
+    // 段从来没就绪：与 30 秒超时返 null 同语义，这里直接立刻返回
+    s.generation.waitForSegmentReady = async () => null;
+    try {
+      await s.playback.playChapter('p1', s.chapters[0].id);
+      s.audioPlayer.fireEnd();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      // 等待窗口内状态为 waiting 且指明在等第 2 段（UI 显示"正在合成第 2/N 段"）
+      expect(waitingSnapshots.some((snap) => snap.status === 'waiting' && snap.pendingSegmentIndex === 1)).toBe(true);
+      const state = s.playback.getState();
+      expect(state.status).toBe('idle');
+      expect(state.error).toContain('等待音频');
+      expect(state.pendingSegmentIndex).toBeNull();
+    } finally {
+      s.generation.waitForSegmentReady = original;
+    }
+  });
+
+  it('已有段尾预取时跳段：只花前台 10 秒窗口，不叠加第二次 30 秒等待（A4）', async () => {
+    const s = await setupWithGeneratedChapter();
+    const job = (await s.generationStore.listJobsByChapter('p1', s.chapters[0].id))[0];
+    const segments = await s.generationStore.listSegments(job.id);
+    await s.generationStore.updateJob(job.id, { status: 'running', progress: 1 });
+    for (const segment of segments.slice(1)) {
+      await s.generationStore.updateSegment(segment.id, { status: 'pending', filePath: null });
+    }
+
+    const waits: { ordinal: number; timeoutMs: number }[] = [];
+    let resolvePrefetch: ((path: string | null) => void) | null = null;
+    const realWait = s.generation.waitForSegmentReady.bind(s.generation);
+    s.generation.waitForSegmentReady = (jobId: string, ordinal: number, timeoutMs = 30_000) => {
+      waits.push({ ordinal, timeoutMs });
+      // 30s = 段尾预取的"就绪订阅"：由测试手动放行，模拟下一段还没合成完
+      if (timeoutMs >= 30_000) {
+        return new Promise<string | null>((resolve) => {
+          resolvePrefetch = resolve;
+        });
+      }
+      // 前台窗口（0 = 即时复查 / 10s = 前台等待）：窗口用尽即未就绪，同真实实现
+      return Promise.resolve(null);
+    };
+    try {
+      const played = await s.playback.playChapter('p1', s.chapters[0].id);
+      expect(played.ok).toBe(true);
+      expect(waits[0].ordinal).toBe(segments[1].ordinal);
+      expect(waits[0].timeoutMs).toBe(30_000);
+
+      // 跳到尚未就绪的下一段：用前台 10 秒窗口拿明确错误，不再排第二次 30 秒等待
+      const seeked = await s.playback.seekToSegment(1);
+      expect(waits.filter((wait) => wait.timeoutMs >= 30_000)).toHaveLength(1);
+      expect(waits).toContainEqual({ ordinal: segments[1].ordinal, timeoutMs: 10_000 });
+      expect(seeked.ok).toBe(false);
+      if (seeked.ok) return;
+      expect(seeked.error.code).toBe('invalid');
+      // 失败也要可见：state.error 经页面 toast 透出（hook 级 error 无人消费）
+      expect(s.playback.getState().error).toContain('尚未就绪');
+
+      // 段随后就绪（段尾预取把结果写回队列项）：再跳一次直接命中，不再有任何等待
+      resolvePrefetch!('fake://audio/prefetched.mp3');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      const waitCountBeforeRetry = waits.length;
+      const retried = await s.playback.seekToSegment(1);
+      expect(waits.length).toBe(waitCountBeforeRetry);
+      expect(retried.ok).toBe(true);
+      expect(s.playback.getState().segmentIndex).toBe(1);
+    } finally {
+      s.generation.waitForSegmentReady = realWait;
+    }
+  });
+
+  it('未预取的段跳转：前台等待窗口收敛到 10 秒而非默认 30 秒（A4）', async () => {
+    const s = await setupWithGeneratedChapter();
+    const job = (await s.generationStore.listJobsByChapter('p1', s.chapters[0].id))[0];
+    const segments = await s.generationStore.listSegments(job.id);
+    await s.generationStore.updateJob(job.id, { status: 'running', progress: 1 });
+    // 只留末段已生成：起播末段（无后继可预取），再跳回未就绪的首段
+    await s.generationStore.updateSegment(segments[0].id, { status: 'pending', filePath: null });
+
+    const observed: (number | undefined)[] = [];
+    const realWait = s.generation.waitForSegmentReady.bind(s.generation);
+    try {
+      // 从末段起播：队列已就位，且末段没有后继可预取
+      const played = await s.playback.playChapter('p1', s.chapters[0].id, segments.length - 1);
+      expect(played.ok).toBe(true);
+      expect(s.playback.getState().segmentIndex).toBe(segments.length - 1);
+      s.generation.waitForSegmentReady = async (jobId: string, ordinal: number, timeoutMs?: number) => {
+        observed.push(timeoutMs);
+        return null;
+      };
+      // 跳回未就绪的首段：没有预取可用 → 走前台窗口（10s），而不是默认 30s
+      const seeked = await s.playback.seekToSegment(0);
+      expect(seeked.ok).toBe(false);
+      expect(observed).toContain(10_000);
+      expect(observed).not.toContain(30_000);
+    } finally {
+      s.generation.waitForSegmentReady = realWait;
+    }
+  });
+
+  it('段尾预取仍未就绪：段尾推进只等前台 10 秒窗口，不叠加第二次 30 秒（A4）', async () => {
+    const s = await setupWithGeneratedChapter();
+    const job = (await s.generationStore.listJobsByChapter('p1', s.chapters[0].id))[0];
+    const segments = await s.generationStore.listSegments(job.id);
+    await s.generationStore.updateJob(job.id, { status: 'running', progress: 1 });
+    for (const segment of segments.slice(1)) {
+      await s.generationStore.updateSegment(segment.id, { status: 'pending', filePath: null });
+    }
+
+    const waits: { ordinal: number; timeoutMs: number | undefined }[] = [];
+    const realWait = s.generation.waitForSegmentReady.bind(s.generation);
+    // 预取订阅挂住不放行（模拟下一段在段尾仍未合成完）；其余窗口一律"未就绪"
+    s.generation.waitForSegmentReady = (jobId: string, ordinal: number, timeoutMs?: number) => {
+      waits.push({ ordinal, timeoutMs });
+      void jobId;
+      if (timeoutMs !== undefined && timeoutMs >= 30_000) return new Promise<string | null>(() => undefined);
+      return Promise.resolve(null);
+    };
+    try {
+      const played = await s.playback.playChapter('p1', s.chapters[0].id);
+      expect(played.ok).toBe(true);
+      expect(waits).toContainEqual({ ordinal: segments[1].ordinal, timeoutMs: 30_000 });
+      vi.useFakeTimers();
+      s.audioPlayer.fireEnd();
+      // 段尾推进复用预取：最多再等前台 10 秒窗口，超时即明确错误；
+      // 若未复用预取而回落到默认长等待（undefined → 30 秒），这里就不会有明确错误态
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(waits.some((wait) => wait.timeoutMs === undefined)).toBe(false);
+      const state = s.playback.getState();
+      expect(state.status).toBe('idle');
+      expect(state.error).toContain('等待音频');
+      expect(state.pendingSegmentIndex).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      s.generation.waitForSegmentReady = realWait;
+    }
+  });
+
+  it('stop() 同步清空 projectId：避免停止后仍被当作"该项目正在播"（A4）', async () => {
+    const s = await setupWithGeneratedChapter();
+    const played = await s.playback.playChapter('p1', s.chapters[0].id);
+    expect(played.ok).toBe(true);
+    expect(s.playback.getState().projectId).toBe('p1');
+    s.playback.stop();
+    expect(s.playback.getState().projectId).toBeNull();
+    expect(s.playback.getState().chapterId).toBeNull();
+    expect(s.playback.getState().status).toBe('idle');
+  });
+
+  it('等待段合成时切换音色：等待态退出，空队列不卡在"正在合成第 N/M 段"（A4）', async () => {
+    const s = await setupWithGeneratedChapter();
+    const job = (await s.generationStore.listJobsByChapter('p1', s.chapters[0].id))[0];
+    const segments = await s.generationStore.listSegments(job.id);
+    await s.generationStore.updateJob(job.id, { status: 'running', progress: 0 });
+    await s.generationStore.updateSegment(segments[0].id, { status: 'pending', filePath: null });
+
+    const realWait = s.generation.waitForSegmentReady.bind(s.generation);
+    const gate: { release: ((path: string | null) => void) | null } = { release: null };
+    const pendingWait = new Promise<string | null>((resolve) => {
+      gate.release = resolve;
+    });
+    s.generation.waitForSegmentReady = (jobId: string, ordinal: number, timeoutMs?: number) => {
+      void jobId;
+      void ordinal;
+      if (timeoutMs === 0) return Promise.resolve(null);
+      return pendingWait;
+    };
+    try {
+      const playing = s.playback.playChapter('p1', s.chapters[0].id);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      // 首段未生成：正处在"等待合成"窗口，UI 会显示"正在合成第 1/M 段"
+      expect(s.playback.getState().status).toBe('waiting');
+      expect(s.playback.getState().pendingSegmentIndex).toBe(0);
+      await s.playback.handleBindingsChanged('p1');
+      // 队列已作废：非播放/暂停的早退分支必须把等待态收掉，否则空队列上 UI 永久卡住
+      expect(s.playback.getState().status).toBe('idle');
+      expect(s.playback.getState().pendingSegmentIndex).toBeNull();
+      gate.release!(null);
+      await playing;
+    } finally {
+      s.generation.waitForSegmentReady = realWait;
+    }
+  });
+
   it('本章没有已完成音频时给出明确错误', async () => {
     const s = await setupWithGeneratedChapter();
     const played = await s.playback.playChapter('p1', 'ch-不存在');
