@@ -47,7 +47,7 @@
     "@expo/metro-runtime": "^58.0.19",
     "@types/better-sqlite3": "^9.6.0",
     "@types/react": "~19.3.0",
-    "babel-preset-expo": "58.0.27",
+    "babel-preset-expo": "58.0.31",
     "better-sqlite3": "^13.2.0",
     "eslint": "^9.39.5",
     "eslint-config-expo": "~58.0.4",
