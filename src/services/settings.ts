@@ -1,4 +1,4 @@
-import { LLM_API_KEY, LLM_ENDPOINT_KEY, LLM_MODEL_KEY } from '@/domain/contracts';
+import { LLM_API_KEY_NAME, LLM_ENDPOINT_KEY, LLM_MODEL_KEY } from '@/domain/contracts';
 import type { PageTurnStyle } from '@/domain/reader';
 import type { KeyStore, RequestLogRepository, SettingsRepository } from '@/domain/ports';
 
@@ -27,7 +27,7 @@ export function createSettingsService(deps: SettingsDeps) {
       const [endpoint, model, apiKey] = await Promise.all([
         deps.settingsRepository.get(LLM_ENDPOINT_KEY),
         deps.settingsRepository.get(LLM_MODEL_KEY),
-        deps.keyStore.get(LLM_API_KEY),
+        deps.keyStore.get(LLM_API_KEY_NAME),
       ]);
       return { endpoint, model, hasApiKey: apiKey !== null };
     },
@@ -36,7 +36,7 @@ export function createSettingsService(deps: SettingsDeps) {
       await deps.settingsRepository.set(LLM_ENDPOINT_KEY, input.endpoint.trim().replace(/\/$/, ''));
       await deps.settingsRepository.set(LLM_MODEL_KEY, input.model.trim());
       if (input.apiKey !== undefined && input.apiKey.trim().length > 0) {
-        await deps.keyStore.set(LLM_API_KEY, input.apiKey.trim());
+        await deps.keyStore.set(LLM_API_KEY_NAME, input.apiKey.trim());
       }
     },
 

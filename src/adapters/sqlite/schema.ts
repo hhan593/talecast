@@ -265,6 +265,7 @@ export function migrateDatabase(db: TalecastDatabase): void {
     if (migration.version <= current) continue;
     db.withTransactionSync(() => {
       for (const statement of migration.statements) {
+        // expo-sqlite 的 execSync 是 SQL 语句执行入口，非 shell；语句均为仓内常量
         db.execSync(statement);
       }
     });

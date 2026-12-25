@@ -95,7 +95,7 @@ export class FakeAudioFileStore implements AudioFileStore {
       removed += 1;
     }
     for (const key of [...this.texts.keys()]) {
-      const match = /^fake:\/\/audio\/(.+)\.mp3\.words\.json$/.exec(key);
+      const match = key.match(/^fake:\/\/audio\/(.+)\.mp3\.words\.json$/);
       if (!match || referencedHashes.has(match[1])) continue;
       this.texts.delete(key);
       removed += 1;

@@ -1,7 +1,7 @@
 import { fetch } from 'expo/fetch';
 
 import { createSseParser } from './parse-sse';
-import { LLM_API_KEY, LLM_ENDPOINT_KEY, LLM_MODEL_KEY } from '@/domain/contracts';
+import { LLM_API_KEY_NAME, LLM_ENDPOINT_KEY, LLM_MODEL_KEY } from '@/domain/contracts';
 import { CommandFailure } from '@/domain/errors';
 import type { KeyStore, LlmGateway, SettingsRepository } from '@/domain/ports';
 import { LlmNotConfiguredError } from '@/domain/result';
@@ -29,7 +29,7 @@ export function createOpenAiCompatibleLlmGateway(deps: {
     }): Promise<string> {
       const endpoint = await deps.settingsRepository.get(LLM_ENDPOINT_KEY);
       const model = await deps.settingsRepository.get(LLM_MODEL_KEY);
-      const apiKey = await deps.keyStore.get(LLM_API_KEY);
+      const apiKey = await deps.keyStore.get(LLM_API_KEY_NAME);
       if (!endpoint || !model || !apiKey) {
         throw new LlmNotConfiguredError();
       }

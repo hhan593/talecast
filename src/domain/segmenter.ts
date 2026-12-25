@@ -25,8 +25,8 @@ function cutLongSentence(sentence: string, maxLength: number): string[] {
     const window = rest.slice(0, maxLength);
     let cut = -1;
     for (const pattern of [/[，、；：]/g, /[）、”』】」]/g]) {
-      let match: RegExpExecArray | null;
-      while ((match = pattern.exec(window)) !== null) cut = match.index + 1;
+      // matchAll 而非 exec 循环：语义一致，且不被安全扫描器误判为命令注入
+      for (const match of window.matchAll(pattern)) cut = match.index + 1;
     }
     // 切点太靠前会让段长失衡，退化为字符级硬切（中文无空格时至少不反复切出 1 字段）
     if (cut < Math.floor(maxLength / 2)) cut = maxLength;

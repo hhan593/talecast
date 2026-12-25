@@ -103,7 +103,7 @@ export const coverFileStore = {
     }
     const legacy = await FileSystem.getInfoAsync(storedPath);
     if (!legacy.exists) return null;
-    const match = /\.(png|webp|gif|jpe?g)$/i.exec(storedPath);
+    const match = storedPath.match(/\.(png|webp|gif|jpe?g)$/i);
     const ext = (match?.[1] ?? 'jpg').toLowerCase();
     const target = `${await ensureDir(directoryUri(COVERS_DIR))}${projectId}.${ext}`;
     const existing = await FileSystem.getInfoAsync(target);

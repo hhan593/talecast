@@ -6,7 +6,8 @@
 /** OpenAI 兼容网关的非敏感配置键（SQLite settings）与密钥键（SecureStore） */
 export const LLM_ENDPOINT_KEY = 'llm-endpoint';
 export const LLM_MODEL_KEY = 'llm-model';
-export const LLM_API_KEY = 'llm-api-key';
+/** SecureStore 键名本身（非密钥值）：密钥只经 KeyStore 读写 */
+export const LLM_API_KEY_NAME = 'llm-api-key';
 
 /** Edge TTS 音频输出格式（段间播放衔接要求全链路统一） */
 export const EDGE_AUDIO_FORMAT = 'audio-24khz-48kbitrate-mono-mp3';

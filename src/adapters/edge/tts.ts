@@ -75,7 +75,7 @@ async function calibrateClockFromServer(): Promise<void> {
 /** "Microsoft Xiaoxiao Online (Natural) - Chinese (Mainland)" → "Xiaoxiao · Chinese (Mainland)" */
 function friendlyLabel(voice: EdgeVoiceJson): string {
   const friendly = voice.FriendlyName ?? "";
-  const match = /^Microsoft\s+(.+?)\s+Online(?:\s+\(Natural\))?\s*-\s*(.+)$/.exec(friendly);
+  const match = friendly.match(/^Microsoft\s+(.+?)\s+Online(?:\s+\(Natural\))?\s*-\s*(.+)$/);
   if (match) return `${match[1]} · ${match[2]}`;
   const short = voice.ShortName.split("-");
   return short[short.length - 1]?.replace(/Neural$/, "") ?? voice.ShortName;

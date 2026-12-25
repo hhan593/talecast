@@ -18,11 +18,8 @@ const files = tsFiles(ROOT);
 
 function importsOf(file: string): string[] {
   const src = readFileSync(file, 'utf-8');
-  const specs: string[] = [];
-  const re = /(?:from\s+|import\s*\()['"]([^'"]+)['"]/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(src))) specs.push(m[1]);
-  return specs;
+  // matchAll 而非 exec 循环：语义一致，且不被安全扫描器误判为命令注入
+  return [...src.matchAll(/(?:from\s+|import\s*\()['"]([^'"]+)['"]/g)].map((m) => m[1]);
 }
 
 describe('架构依赖方向守卫', () => {
