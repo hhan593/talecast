@@ -27,10 +27,10 @@ updates:
       # expo-doctor 要求，因此这里连小版本一起挡。
       - dependency-name: react-native-web
         update-types: ['version-update:semver-major', 'version-update:semver-minor']
-      # react-native-pager-view 由 SDK 58 钉在 9.x（expo-doctor 期望 9.0.7）；
-      # #194 的 10.0.4 是大版本跳，会打穿依赖门，故忽略 semver-major。
+      # react-native-pager-view 由 SDK 58 精确钉在 9.0.7（expo-doctor 期望值即 9.0.7）：
+      # #194（10.0.4）大版本跳与 #197（9.0.11）小版本跳都会打穿依赖门，
+      # 故整体忽略（与 react-native-track-player 同处理），待 SDK 迁移时一并升。
       - dependency-name: react-native-pager-view
-        update-types: ['version-update:semver-major']
   - package-ecosystem: github-actions
     directory: /
     schedule:
