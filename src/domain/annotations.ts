@@ -124,3 +124,17 @@ export function sliceStyledText(text: string, ranges: { start: number; end: numb
   if (cursor < text.length) slices.push({ text: text.slice(cursor), highlighted: false });
   return slices;
 }
+
+/**
+ * 选区是否已不属于当前章（issue #210）：选区是全书偏移，sectionRange 由阅读器按当前章
+ * 生成。切章后旧选区仍指向旧章区间——此时应立即清掉（否则操作条残留、划线写到旧章偏移）。
+ * 空选区永远视为失效。
+ */
+export function selectionStaleForChapter(
+  selection: { start: number; end: number } | null,
+  chapter: { startOffset: number; endOffset: number } | null,
+): boolean {
+  if (!selection) return false;
+  if (!chapter) return true;
+  return selection.start < chapter.startOffset || selection.end > chapter.endOffset;
+}
