@@ -236,6 +236,13 @@ export default function ProjectWorkbenchScreen() {
         paragraphs: result.value.paragraphs,
         offsetMap: result.value.offsetMap,
       });
+      // issue #224：搜索高亮是全书偏移——若目标章已不包含它（从目录/继续收听等入口切走），
+      // 必须清掉，否则旧章偏移会被错映到新章；同章内搜索结果跳转则保留
+      const chapterStart = result.value.chapter.startOffset;
+      const chapterEnd = result.value.chapter.endOffset;
+      setHighlightRange((prev) =>
+        prev && prev.start >= chapterStart && prev.end <= chapterEnd ? prev : null,
+      );
       // 落库偏移是原文坐标，阅读器用展示坐标（B1）
       const displayOffset = result.value.offsetMap.toDisplay(charOffset);
       setPendingOffset(displayOffset);
