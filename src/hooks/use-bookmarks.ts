@@ -18,7 +18,8 @@ export function useBookmarks(projectId: string) {
 
   const add = useCallback(
     async (chapterId: string, charOffset: number, excerpt: string) => {
-      await services.bookmarks.addBookmark({
+      // issue #208：返回服务结果（added / exists），调用方据此给反馈，不再静默丢弃
+      const result = await services.bookmarks.addBookmark({
         commandId: services.newCommandId(),
         projectId,
         chapterId,
@@ -26,6 +27,7 @@ export function useBookmarks(projectId: string) {
         excerpt,
       });
       await refresh();
+      return result;
     },
     [projectId, refresh, services],
   );
