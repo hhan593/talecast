@@ -10,12 +10,16 @@ import { createAudioPlayer } from 'expo-audio';
 export function usePageSound(enabled: boolean) {
   const playerRef = useRef<ReturnType<typeof createAudioPlayer> | null>(null);
 
-  useEffect(() => {
-    const player = playerRef.current;
-    return () => {
+  useEffect(
+    () => () => {
+      // issue #214：清理必须实时读 ref——挂载时 playerRef.current 仍是 null，
+      // 提前捕获会让 play() 后创建的播放器在卸载时永远不被 remove
+      const player = playerRef.current;
       if (player) player.remove();
-    };
-  }, []);
+      playerRef.current = null;
+    },
+    [],
+  );
 
   const play = (): void => {
     if (!enabled || Platform.OS === 'web') return;
