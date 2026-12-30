@@ -447,7 +447,14 @@ export default function ProjectWorkbenchScreen() {
     (kind: 'underline' | 'note' | 'copy') => {
       if (!current || !longPressRange) return;
       if (kind === 'copy') {
-        void Clipboard.setStringAsync(current.chapterText.slice(longPressRange.start, longPressRange.end));
+        // 选区是全书偏移，chapterText 是章内切片：先减章节基址（issue #200）
+        const base = current.chapter.startOffset;
+        void Clipboard.setStringAsync(
+          current.chapterText.slice(
+            Math.max(0, longPressRange.start - base),
+            Math.max(0, longPressRange.end - base),
+          ),
+        );
         setLongPressRange(null);
         return;
       }
@@ -699,7 +706,10 @@ export default function ProjectWorkbenchScreen() {
         immersive={immersive}
         onAddBookmark={() => {
           const offset = lastPageOffset >= 0 ? lastPageOffset : pendingOffset;
-          const excerpt = current.chapterText.slice(offset, offset + 20);
+          // 偏移是全书坐标，摘录从章内切片取：减章节基址（issue #200）
+          const base = current.chapter.startOffset;
+          const local = Math.max(0, offset - base);
+          const excerpt = current.chapterText.slice(local, local + 20);
           void bookmarks.add(current.chapter.id, current.offsetMap.toSource(offset), excerpt);
         }}
         bookmarks={readerBookmarks}

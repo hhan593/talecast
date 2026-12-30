@@ -103,10 +103,31 @@ export function applyReplacementsWithMap(text: string, rules: ReplacementRule[])
   }
 
   const sourceToDisplay = new Map<number, number>();
+  // 升序源偏移序列：toDisplay 二分查找，避免越界值线性扫描整本书
+  const sortedSources: number[] = [];
   for (let i = 0; i <= charSourceOffsets.length; i += 1) {
     const source = i === charSourceOffsets.length ? text.length : charSourceOffsets[i];
-    if (!sourceToDisplay.has(source)) sourceToDisplay.set(source, i);
+    if (!sourceToDisplay.has(source)) {
+      sourceToDisplay.set(source, i);
+      sortedSources.push(source);
+    }
   }
+
+  const firstSourceAtOrAfter = (sourceOffset: number): number | undefined => {
+    let lo = 0;
+    let hi = sortedSources.length - 1;
+    let found: number | undefined;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (sortedSources[mid] >= sourceOffset) {
+        found = sortedSources[mid];
+        hi = mid - 1;
+      } else {
+        lo = mid + 1;
+      }
+    }
+    return found;
+  };
 
   return {
     text: current,
@@ -119,15 +140,32 @@ export function applyReplacementsWithMap(text: string, rules: ReplacementRule[])
       if (sourceOffset <= 0) return 0;
       const exact = sourceToDisplay.get(sourceOffset);
       if (exact !== undefined) return Math.min(exact, current.length);
-      for (let source = sourceOffset; source <= text.length; source += 1) {
-        const found = sourceToDisplay.get(source);
-        if (found !== undefined) return Math.min(found, current.length);
-      }
-      for (let source = sourceOffset - 1; source >= 0; source -= 1) {
-        const found = sourceToDisplay.get(source);
-        if (found !== undefined) return Math.min(found, current.length);
-      }
-      return current.length;
+      // 删除区间折到其后第一个仍存在的展示位置；无后继则折到末尾
+      const nextSource = firstSourceAtOrAfter(sourceOffset);
+      const found = nextSource === undefined ? current.length : sourceToDisplay.get(nextSource) ?? current.length;
+      return Math.min(found, current.length);
+    },
+  };
+}
+
+/**
+ * 章节基址包装：OffsetMap 本身是「章内局部坐标」，
+ * 阅读器的一切偏移（页/段/书签/划线/位置）都是「全书偏移」。
+ * 用本函数把局部映射升格为全书映射（无净化时等价恒等映射）：
+ *   toSource(全书d)  = base + inner.toSource(clamp(d - base))
+ *   toDisplay(全书s) = base + inner.toDisplay(clamp(s - base))
+ * 修复 issue #200：第 2 章起 toDisplay/toSource 直接拿全书偏移会被钳到章内长度。
+ */
+export function withChapterBase(inner: OffsetMap, base: number): OffsetMap {
+  const clamp = (offset: number): number =>
+    Math.min(Math.max(offset - base, 0), Math.max(inner.text.length, 0));
+  return {
+    text: inner.text,
+    toSource(displayOffset) {
+      return base + inner.toSource(clamp(displayOffset));
+    },
+    toDisplay(sourceOffset) {
+      return base + inner.toDisplay(clamp(sourceOffset));
     },
   };
 }
