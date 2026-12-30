@@ -1362,9 +1362,11 @@ export function ReaderView(props: ReaderViewProps) {
           <Text className={`text-[10px] ${theme.muted}`}>{t('reader.play')}</Text>
           {/* 收听进度条（A11）：按章内字符偏移拖动，松手定位到段内位置 */}
           <ReaderSlider
+            /* issue #222：value 必须是「章内相对偏移」——progressValue 是全书绝对偏移，
+               直接当 value 会让 第 2 章起 恒大于 max（滑块最右/一点就 seek） */
             value={
               progressPreview === null
-                ? props.progressValue
+                ? Math.max(0, props.progressValue - props.progressMin)
                 : progressPreview
             }
             max={Math.max(props.progressMax - props.progressMin, 0)}
@@ -1375,7 +1377,8 @@ export function ReaderView(props: ReaderViewProps) {
             onPreview={(offset) => setProgressPreview(offset)}
             onCommit={(offset) => {
               setProgressPreview(null);
-              if (offset !== props.progressValue) {
+              const current = Math.max(0, props.progressValue - props.progressMin);
+              if (offset !== current) {
                 hapticLight();
                 props.onSeekProgress(props.progressMin + offset);
               }
