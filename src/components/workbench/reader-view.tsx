@@ -4,6 +4,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ComponentRef, type
 import {
   Alert,
   Animated,
+  BackHandler,
   FlatList,
   Platform,
   Pressable,
@@ -191,8 +192,6 @@ export interface ReaderViewProps {
   onCycleSleep(): void;
   /** 音量键翻页事件（父级监听后下发；仅 Android） */
   volumeEvent: { seq: number; direction: 'up' | 'down' } | null;
-  /** 翻页音效 */
-  pageSoundEnabled: boolean;
   /** 翻页音效播放回调（hooks 注入——组件不直连 expo-audio） */
   playPageSound(): void;
   /** 沉浸全屏：滚动模式下工具条 3 秒无操作自动收起 */
@@ -215,9 +214,7 @@ export interface ReaderViewProps {
   onPageChange(charOffset: number): void;
   /** 顶栏 ···：打开更多菜单抽屉（角色中心/书籍助手/听书，issue #90） */
   onOpenDrawer(): void;
-  /** 底栏「目录」：打开底部升起的章节面板（#171 从左侧抽屉改回底部，与其它入口同向） */
-  onOpenCatalog(): void;
-  /** 目录面板数据（#171）：章节列表、当前索引、跳章回调 */
+  /** 目录面板数据（#171）：章节列表、当前索引、跳章回调；底栏「目录」由组件内部直接开 sheet */
   catalogChapters: { id: string; title: string }[];
   catalogIndex: number;
   onSeekCatalogChapter(index: number): void;
@@ -247,7 +244,7 @@ const PAGE_TURN_KEYS: PageTurnStyle[] = ['slide', 'cover', 'curl', 'vertical', '
 /** 底部升起的面板（同一时刻只开一个；#171 目录亦改回底部升起） */
 type Sheet = 'none' | 'catalog' | 'bookmarks' | 'settings' | 'listen';
 /** 设置面板内的二级展开行 */
-type ExtraRow = 'none' | 'spacing' | 'more' | 'background';
+type ExtraRow = 'none' | 'spacing' | 'more';
 
 export function ReaderView(props: ReaderViewProps) {
   // t 绑定 React state，避免模块级 locale 与界面语言不同步
@@ -257,8 +254,12 @@ export function ReaderView(props: ReaderViewProps) {
   const marginPx = MARGINS[props.margin];
   const paragraphSpacingPx = PARAGRAPH_SPACINGS[props.paragraphSpacing];
   const theme = READER_THEMES[props.theme];
-  const { width: windowW, height: windowH } = useWindowDimensions();
+  const { width: windowW, height: windowH, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  // 系统字号缩放（issue #204）：正文按 fontScale 放大后分页 metrics 必须同步，
+  // 否则分页按常量字号算、渲染被系统再放大 → 末行被挤出屏幕。放大倍率封顶 1.5 防错版。
+  const effectiveFontScale = Math.min(Math.max(fontScale, 1), 1.5);
+  const bodyFontSize = fontSize * effectiveFontScale;
 
   const [contentSize, setContentSize] = useState<{ w: number; h: number } | null>(null);
   const pagerRef = useRef<PagerView | null>(null);
@@ -334,17 +335,24 @@ export function ReaderView(props: ReaderViewProps) {
   } as const;
 
   // 分页 metrics：CJK 方块字假设；排版（边距/行距/段距/缩进）全部进 metrics（RE-1 §2）
+  // issue #204：横屏/平板时把行宽限制在约 30 字（无多栏时避免一行 40+ 字的超长行）
+  const layoutMarginPx = useMemo(() => {
+    if (!contentSize) return marginPx;
+    const maxContentW = Math.max(bodyFontSize * 24, Math.min(30 * bodyFontSize, contentSize.w - marginPx * 2));
+    return Math.max(marginPx, Math.round((contentSize.w - maxContentW) / 2));
+  }, [contentSize, marginPx, bodyFontSize]);
+
   const metrics = useMemo(() => {
     if (!contentSize) return null;
-    const contentW = contentSize.w - marginPx * 2;
+    const contentW = contentSize.w - layoutMarginPx * 2;
     return {
-      charsPerLine: Math.max(1, Math.floor(contentW / fontSize)),
-      linesPerPage: Math.max(1, Math.floor(contentSize.h / (fontSize * lineSpacing))),
-      lineHeightPx: fontSize * lineSpacing,
+      charsPerLine: Math.max(1, Math.floor(contentW / bodyFontSize)),
+      linesPerPage: Math.max(1, Math.floor(contentSize.h / (bodyFontSize * lineSpacing))),
+      lineHeightPx: bodyFontSize * lineSpacing,
       paragraphSpacingPx,
       indentChars: props.indentEnabled ? 2 : 0,
     };
-  }, [contentSize, fontSize, lineSpacing, marginPx, paragraphSpacingPx, props.indentEnabled]);
+  }, [contentSize, bodyFontSize, lineSpacing, layoutMarginPx, paragraphSpacingPx, props.indentEnabled]);
 
   const pages = useMemo(
     () => (metrics ? paginateText(props.chapterText, props.chapterBaseOffset, metrics) : []),
@@ -387,32 +395,45 @@ export function ReaderView(props: ReaderViewProps) {
 
   // 自动滚屏驱动（issue #78 重构）：每 tick 从实际当前位置前进一步，
   // 手动滚动/跨章后基准天然对齐，不会停摆或直跳章尾
+  // issue #204：滚动模式滚到章尾自动进下一章（每章只触发一次，避免重复跳章）
+  const contentHeightRef = useRef(0);
+  const autoScrollEndRef = useRef<number | null>(null);
   useEffect(() => {
     if (!scrollLike || props.autoScrollStep <= 0) return;
+    if (autoScrollEndRef.current !== props.chapterBaseOffset) autoScrollEndRef.current = null;
     const timer = setInterval(() => {
+      const maxScroll = Math.max(0, contentHeightRef.current - (contentSize?.h ?? windowH));
       const next = scrollOffsetRef.current + props.autoScrollStep;
+      if (maxScroll > 0 && scrollOffsetRef.current >= maxScroll - 2) {
+        if (autoScrollEndRef.current !== props.chapterBaseOffset && props.hasNextChapter) {
+          autoScrollEndRef.current = props.chapterBaseOffset;
+          props.onNextChapter();
+        }
+        return;
+      }
       scrollRef.current?.scrollTo({ y: next, animated: false });
       scrollOffsetRef.current = next;
     }, AUTO_SCROLL_TICK_MS);
     return () => clearInterval(timer);
-  }, [props.mode, props.autoScrollStep]);
+  }, [props.mode, props.autoScrollStep, props.chapterBaseOffset, props.hasNextChapter, contentSize?.h]);
 
   // 字体族：CJK 方块字假设下同字号不改变分页 metrics
   const bodyFontClass =
     props.fontFamily === 'sans' ? 'font-sans' : props.fontFamily === 'system' ? '' : 'font-serif';
 
   // 音量键翻页：父级监听系统音量后下发事件，这里只管翻页
+  // issue #204：统一语义——「音量+」= 下一页/向下，两模式一致
   const volumeSeqRef = useRef(0);
   useEffect(() => {
     const event = props.volumeEvent;
     if (!event || event.seq === volumeSeqRef.current) return;
     volumeSeqRef.current = event.seq;
     if (scrollLike) {
-      // 上下（连续滚动）：音量键滚动约一屏
+      // 上下（连续滚动）：音量键滚动约一屏（音量+ 向下翻，与翻页模式一致）
       hapticLight();
       const page = (contentSize?.h ?? windowH) * 0.85;
       scrollRef.current?.scrollTo({
-        y: Math.max(scrollOffsetRef.current + (event.direction === 'up' ? -page : page), 0),
+        y: Math.max(scrollOffsetRef.current + (event.direction === 'up' ? page : -page), 0),
         animated: true,
       });
       return;
@@ -441,6 +462,24 @@ export function ReaderView(props: ReaderViewProps) {
       StatusBar.setBarStyle('default', true);
     };
   }, [props.immersive, controlsVisible, props.theme]);
+
+  // 硬件返回键：阅读器内按系统返回 = 回目录/关闭面板，而不是直接退出工作台（issue #204）
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (sheet !== 'none') {
+        closeSheet();
+        return true;
+      }
+      if (props.longPressRange) {
+        props.onLongPressText(null);
+        return true;
+      }
+      props.onBack();
+      return true;
+    });
+    return () => subscription.remove();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sheet, props.longPressRange, props.onBack]);
 
   /** 按页索引跳转（平移/瞬切 → PagerView；覆盖/仿真 → 滚动定位） */
   const goToPage = (index: number): void => {
@@ -695,8 +734,8 @@ export function ReaderView(props: ReaderViewProps) {
         <Text
           className={`${bodyFontClass} ${theme.text}`}
           style={{
-            fontSize,
-            lineHeight: fontSize * lineSpacing,
+            fontSize: bodyFontSize,
+            lineHeight: bodyFontSize * lineSpacing,
             textAlign: props.justifyEnabled ? 'justify' : 'left',
             marginBottom: chunk.isLast ? 0 : paragraphSpacingPx,
           }}
@@ -879,77 +918,37 @@ export function ReaderView(props: ReaderViewProps) {
           <Text className={`text-[10px] ${theme.muted}`}>{`${fontSize} px`}</Text>
         </View>
 
-        {/* 第三行：背景四色点 */}
-        <View className="mb-2 flex-row items-center justify-between">
-          <View className="flex-row items-center gap-3">
-            {THEME_CYCLE.map((key) => {
-              const tokens = READER_THEMES[key];
-              const active = props.theme === key;
-              return (
-                <Pressable
-                  key={key}
-                  accessibilityRole="button"
-                  accessibilityLabel={t(themeLabels[key])}
-                  accessibilityState={{ selected: active }}
-                  onPress={() => {
-                    hapticLight();
-                    props.onSelectTheme(key);
-                    showControls();
-                  }}
-                  className="items-center justify-center rounded-full"
-                  style={{
-                    width: 30,
-                    height: 30,
-                    borderRadius: 15,
-                    backgroundColor: tokens.bgHex,
-                    borderWidth: active ? 2 : StyleSheet.hairlineWidth,
-                    borderColor: active ? tokens.actionHex : tokens.mutedHex,
-                  }}
-                >
-                  {active ? <Ionicons name="checkmark" size={13} color={tokens.textHex} /> : null}
-                </Pressable>
-              );
-            })}
-          </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t('reader.background')}
-            onPress={() => {
-              hapticLight();
-              setExtraRow(extraRow === 'background' ? 'none' : 'background');
-              showControls();
-            }}
-            className={`flex-row items-center gap-0.5 rounded-xl px-2.5 py-1.5 ${extraRow === 'background' ? theme.action : theme.bg}`}
-          >
-            <Text className={`text-[11px] ${extraRow === 'background' ? theme.actionText : theme.text}`}>
-              {t('reader.background')}
-            </Text>
-            <Ionicons
-              name={extraRow === 'background' ? 'chevron-down' : 'chevron-forward'}
-              size={12}
-              color={extraRow === 'background' ? theme.actionHex : theme.mutedHex}
-            />
-          </Pressable>
+        {/* 第三行：背景四色点（#204：去掉重复的「背景」展开项，四色点即主题切换） */}
+        <View className="mb-3 flex-row items-center gap-3">
+          {THEME_CYCLE.map((key) => {
+            const tokens = READER_THEMES[key];
+            const active = props.theme === key;
+            return (
+              <Pressable
+                key={key}
+                accessibilityRole="button"
+                accessibilityLabel={t(themeLabels[key])}
+                accessibilityState={{ selected: active }}
+                onPress={() => {
+                  hapticLight();
+                  props.onSelectTheme(key);
+                  showControls();
+                }}
+                className="items-center justify-center rounded-full"
+                style={{
+                  width: 30,
+                  height: 30,
+                  borderRadius: 15,
+                  backgroundColor: tokens.bgHex,
+                  borderWidth: active ? 2 : StyleSheet.hairlineWidth,
+                  borderColor: active ? tokens.actionHex : tokens.mutedHex,
+                }}
+              >
+                {active ? <Ionicons name="checkmark" size={13} color={tokens.textHex} /> : null}
+              </Pressable>
+            );
+          })}
         </View>
-
-        {extraRow === 'background' ? (
-          <View className="mb-2 rounded-xl px-1 py-1.5">
-            {renderSegRow(
-              t('reader.theme'),
-              THEME_CYCLE.map((key) => ({
-                key,
-                label: t(
-                  key === 'paper' ? 'reader.themePaper'
-                    : key === 'green' ? 'reader.themeGreen'
-                      : key === 'white' ? 'reader.themeWhite'
-                        : 'reader.themeNight',
-                ),
-              })),
-              props.theme,
-              props.onSelectTheme,
-            )}
-          </View>
-        ) : null}
 
         {/* 第四行：翻页动画 + 间距 */}
         <View className="mb-2 flex-row items-center gap-2">
@@ -1003,7 +1002,7 @@ export function ReaderView(props: ReaderViewProps) {
               props.onSelectLineSpacing,
             )}
             {renderSegRow(
-              t('reader.paragraphSpacing', { value: '' }).trim(),
+              t('reader.paragraphLabel'),
               PARAGRAPH_SPACING_KEYS.map((key) => ({ key, label: t(spacingLabels[key]) })),
               props.paragraphSpacing,
               props.onSelectParagraphSpacing,
@@ -1484,7 +1483,7 @@ export function ReaderView(props: ReaderViewProps) {
         }
       >
         {props.mode === 'paged' && contentSize && metrics && pagerMode ? (
-          <View className="flex-1" style={{ paddingHorizontal: marginPx }}>
+          <View className="flex-1" style={{ paddingHorizontal: layoutMarginPx }}>
             <PagerView
               ref={pagerRef}
               style={{ flex: 1 }}
@@ -1612,10 +1611,13 @@ export function ReaderView(props: ReaderViewProps) {
           <ScrollView
             ref={scrollRef}
             className="flex-1"
-            style={{ paddingHorizontal: marginPx }}
+            style={{ paddingHorizontal: layoutMarginPx }}
             contentContainerStyle={{ flexGrow: 1, paddingBottom: 24 }}
             onScroll={handleScroll}
-            onContentSizeChange={() => tryScrollToPending()}
+            onContentSizeChange={(w, h) => {
+              contentHeightRef.current = h;
+              tryScrollToPending();
+            }}
             scrollEventThrottle={32}
           >
             {props.paragraphs.map((item, index) => {
@@ -1646,8 +1648,8 @@ export function ReaderView(props: ReaderViewProps) {
                       isHighlighted ? `rounded-lg ${theme.highlightBg}` : ''
                     }`}
                     style={{
-                      fontSize,
-                      lineHeight: fontSize * lineSpacing,
+                      fontSize: bodyFontSize,
+                      lineHeight: bodyFontSize * lineSpacing,
                       paddingVertical: paragraphSpacingPx / 2,
                       textAlign: props.justifyEnabled ? 'justify' : 'left',
                     }}

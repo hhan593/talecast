@@ -24,6 +24,8 @@ module.exports = {
       },
       fontFamily: {
         serif: ['"Noto Serif SC"', '"Songti SC"', 'Georgia', 'serif'],
+        // issue #204：阅读器「黑体」档此前映射到未定义的 font-sans，选了没有任何变化
+        sans: ['"Noto Sans SC"', '"PingFang SC"', '"Microsoft YaHei"', 'sans-serif'],
       },
     },
   },
