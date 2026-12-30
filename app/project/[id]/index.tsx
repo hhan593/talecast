@@ -34,6 +34,7 @@ import { useProject } from '@/hooks/use-project';
 import { useServices } from '@/container';
 import { useI18n } from '@/hooks/use-i18n';
 import { splitPreviewSlice } from '@/domain/split';
+import { selectionStaleForChapter } from '@/domain/annotations';
 import { type Paragraph } from '@/domain/source';
 import type { Chapter } from '@/domain/types';
 
@@ -239,6 +240,9 @@ export default function ProjectWorkbenchScreen() {
       const displayOffset = result.value.offsetMap.toDisplay(charOffset);
       setPendingOffset(displayOffset);
       setJumpToken((n) => n + 1);
+      // issue #210：切章/跳转后旧选区（全书偏移）失效，必须清掉——否则操作条跨章残留，
+      // 划线/笔记会把旧章偏移套到新章 offsetMap 上、复制会从新章切片
+      setLongPressRange(null);
       // 阅读统计基点随切章重置（issue #32）：否则 charsRead = 跨章全书偏移差，字数统计虚高
       lastKnownOffsetRef.current = displayOffset;
       setCurrentOffset(displayOffset);
@@ -469,6 +473,11 @@ export default function ProjectWorkbenchScreen() {
   const handleAnnotate = useCallback(
     (kind: 'underline' | 'note' | 'copy') => {
       if (!current || !longPressRange) return;
+      // issue #210 兜底：选区已跨出当前章（理论上 openChapter 已清）→ 丢弃并清掉，绝不对错章落标注
+      if (selectionStaleForChapter(longPressRange, current.chapter)) {
+        setLongPressRange(null);
+        return;
+      }
       if (kind === 'copy') {
         // 选区是全书偏移，chapterText 是章内切片：先减章节基址（issue #200）
         const base = current.chapter.startOffset;
@@ -684,6 +693,7 @@ export default function ProjectWorkbenchScreen() {
         onVisibleCharOffset={handleReaderOffset}
         onBack={() => {
           setHighlightRange(null);
+          setLongPressRange(null);
           setView('chapters');
         }}
         onPause={() => void playback.pause()}
@@ -844,6 +854,7 @@ export default function ProjectWorkbenchScreen() {
           label: t('workbench.assistant'),
           onPress: () => {
             setReaderDrawerOpen(false);
+            // 不清选区：助手要读取选区作为提问范围（assistant-view 的 selectionScope）
             setView('assistant');
           },
         })}

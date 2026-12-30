@@ -5,6 +5,7 @@ import {
   assertAnnotationSpan,
   buildAnnotationExcerpt,
   renderAnnotationsMarkdown,
+  selectionStaleForChapter,
   sliceStyledText,
 } from './annotations';
 
@@ -69,5 +70,31 @@ describe('v0.12.0 划线与笔记（domain）', () => {
     expect(sliceStyledText(text, [{ start: -5, end: 100 }])).toEqual([
       { text, highlighted: true },
     ]);
+  });
+});
+
+describe('selectionStaleForChapter（issue #210）', () => {
+  const chapter = { startOffset: 1000, endOffset: 2000 };
+
+  it('无选区永不失效', () => {
+    expect(selectionStaleForChapter(null, chapter)).toBe(false);
+    expect(selectionStaleForChapter(null, null)).toBe(false);
+  });
+
+  it('选区完全落在当前章内：有效', () => {
+    expect(selectionStaleForChapter({ start: 1100, end: 1200 }, chapter)).toBe(false);
+    expect(selectionStaleForChapter({ start: 1000, end: 2000 }, chapter)).toBe(false);
+  });
+
+  it('选区起点早于章首（切到后续章后的旧章选区）：失效', () => {
+    expect(selectionStaleForChapter({ start: 900, end: 950 }, chapter)).toBe(true);
+  });
+
+  it('选区终点超出章尾（跳回前章后的旧章选区）：失效', () => {
+    expect(selectionStaleForChapter({ start: 1900, end: 2100 }, chapter)).toBe(true);
+  });
+
+  it('没有当前章：一切选区都失效', () => {
+    expect(selectionStaleForChapter({ start: 10, end: 20 }, null)).toBe(true);
   });
 });
