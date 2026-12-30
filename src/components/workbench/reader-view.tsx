@@ -204,8 +204,10 @@ export interface ReaderViewProps {
   playPageSound(): void;
   /** 沉浸全屏：滚动模式下工具条 3 秒无操作自动收起 */
   immersive: boolean;
-  /** 划线区间（书级偏移） */
-  annotations: { start: number; end: number }[];
+  /** 划线区间（书级偏移）；id 用于在阅读器内直接删除已有划线（issue #226） */
+  annotations: { id?: string; start: number; end: number }[];
+  /** 删除指定划线与笔记（issue #226）：长按选区与已有标注重叠时展示删除入口 */
+  onDeleteAnnotation?(annotationId: string): void;
   /** 词级卡拉OK当前词（书级偏移；null=关闭） */
   wordHighlight: { start: number; end: number } | null;
   /**
@@ -1467,6 +1469,16 @@ export function ReaderView(props: ReaderViewProps) {
 
   const nightActive = props.theme === 'night';
 
+  /** 长按选区与已有划注重叠的最近一条（issue #226）：操作条展示「删除划线」 */
+  const overlappingAnnotation = props.longPressRange
+    ? (props.annotations.find(
+        (a) =>
+          a.id !== undefined &&
+          a.start < props.longPressRange!.end &&
+          a.end > props.longPressRange!.start,
+      ) ?? null)
+    : null;
+
   const pageNumRow = (page: ReaderPage) => (
     <Text className={`mt-4 text-center text-[10px] ${theme.muted}`}>
       {page.ordinal + 1} / {pages.length}
@@ -1750,6 +1762,19 @@ export function ReaderView(props: ReaderViewProps) {
               <Text className={`text-xs ${theme.text}`}>{label}</Text>
             </Pressable>
           ))}
+          {overlappingAnnotation && props.onDeleteAnnotation ? (
+            <Pressable
+              accessibilityRole="button"
+              className={`rounded-lg ${theme.bg} px-2.5 py-1.5`}
+              onPress={() => {
+                hapticLight();
+                props.onDeleteAnnotation?.(overlappingAnnotation.id as string);
+                props.onLongPressText(null);
+              }}
+            >
+              <Text className={`text-xs ${theme.accent}`}>{t('reader.deleteUnderline')}</Text>
+            </Pressable>
+          ) : null}
           <Pressable
             accessibilityRole="button"
             className={`rounded-lg ${theme.bg} px-2.5 py-1.5`}
