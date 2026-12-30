@@ -30,6 +30,7 @@ import {
   paginateText,
   paragraphIndexAtScrollY,
   paragraphIndexForOffset,
+  resolveReaderTarget,
   type FontSizeKey,
   type LineSpacingKey,
   type MarginKey,
@@ -136,6 +137,11 @@ export interface ReaderViewProps {
   segmentCount: number;
   /** 恢复阅读位置的初始偏移（paged 模式按页首回位） */
   initialOffset: number;
+  /**
+   * 显式跳转序号（issue #206）：父级每次调 openChapter（书签/搜索命中/笔记跳转/切章）
+   * 都自增。同章内跳转时 chapterBaseOffset 不变，只有它能告诉阅读器「重新定位到 initialOffset」。
+   */
+  jumpToken: number;
   paragraphs: Paragraph[];
   /** 章节导航：当前章索引/总数/拖动跳章 */
   chapterIndex: number;
@@ -507,25 +513,49 @@ export function ReaderView(props: ReaderViewProps) {
   /** 最近一次真实阅读位置（滚动段变化 / 翻页页首 / 恢复偏移都写这里）：书签与模式切换用它 */
   const latestOffsetRef = useRef(props.initialOffset > 0 ? props.initialOffset : props.chapterBaseOffset);
 
-  // 页定位：章节切换 → 恢复/起始偏移；模式切换/排版变化 → 以「当前位置」为锚点重新定位
+  // 页定位：章节切换 / 同章显式跳转（issue #206，jumpToken 变化）→ 目标偏移；
+  // 模式切换/排版变化 → 以「当前位置」为锚点重新定位
+  const prevPagedJumpRef = useRef(props.jumpToken);
   useEffect(() => {
     if (scrollLike || props.mode !== 'paged' || pages.length === 0) {
-      // 滚动模式期间换章：同步基址，避免之后切到翻页误判成章切换而丢掉当前位置
-      if (scrollLike) chapterBaseRef.current = props.chapterBaseOffset;
+      // 滚动模式期间换章：同步基址，避免之后切到翻页误判成章切换而丢掉当前位置；
+      // 同步跳转序号，避免滚动模式里的跳转在切回翻页时被当成「新的显式跳转」
+      if (scrollLike) {
+        chapterBaseRef.current = props.chapterBaseOffset;
+        prevPagedJumpRef.current = props.jumpToken;
+      }
       return;
     }
-    const chapterChanged = chapterBaseRef.current !== props.chapterBaseOffset;
+    const decision = resolveReaderTarget({
+      chapterBaseOffset: props.chapterBaseOffset,
+      chaptersPreviousBase: chapterBaseRef.current,
+      currentOffset: latestOffsetRef.current,
+      initialOffset: props.initialOffset,
+      jumpToken: props.jumpToken,
+      previousJumpToken: prevPagedJumpRef.current,
+    });
     chapterBaseRef.current = props.chapterBaseOffset;
-    const offset = chapterChanged
-      ? props.initialOffset > 0
-        ? props.initialOffset
-        : props.chapterBaseOffset
-      : latestOffsetRef.current;
-    currentOffsetRef.current = offset;
-    latestOffsetRef.current = offset;
-    goToPage(pageForOffset(pages, offset));
+    if (!decision.jump) {
+      // 模式切换/排版变化：沿用最近阅读位置作为锚点（保持既有行为，不回跳）
+      goToPage(pageForOffset(pages, latestOffsetRef.current));
+      return;
+    }
+    prevPagedJumpRef.current = props.jumpToken;
+    currentOffsetRef.current = decision.offset;
+    latestOffsetRef.current = decision.offset;
+    goToPage(pageForOffset(pages, decision.offset));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.chapterBaseOffset, pages, metrics, props.mode, props.pageTurnStyle, contentSize?.h, scrollLike]);
+  }, [
+    props.chapterBaseOffset,
+    pages,
+    metrics,
+    props.mode,
+    props.pageTurnStyle,
+    contentSize?.h,
+    scrollLike,
+    props.jumpToken,
+    props.initialOffset,
+  ]);
 
   // 滚动模式定位：切章 → 恢复/起始偏移所在段；模式切换/排版变化 → 以「当前位置」为锚点重新定位。
   // 布局未必立刻就绪：先记 pending，onLayout/onContentSizeChange 兜底触发 tryScrollToPending。
@@ -539,14 +569,23 @@ export function ReaderView(props: ReaderViewProps) {
   };
   const scrollLayoutKey = `${props.fontSize}|${props.lineSpacing}|${props.margin}|${props.paragraphSpacing}|${props.indentEnabled ? 1 : 0}`;
   const prevScrollLayoutRef = useRef(scrollLayoutKey);
+  const prevScrollJumpRef = useRef(props.jumpToken);
   const wasScrollLikeRef = useRef(false);
   useEffect(() => {
     if (!scrollLike) {
       wasScrollLikeRef.current = false;
       scrollChapterBaseRef.current = props.chapterBaseOffset;
+      prevScrollJumpRef.current = props.jumpToken;
       return;
     }
-    const chapterChanged = scrollChapterBaseRef.current !== props.chapterBaseOffset;
+    const decision = resolveReaderTarget({
+      chapterBaseOffset: props.chapterBaseOffset,
+      chaptersPreviousBase: scrollChapterBaseRef.current,
+      currentOffset: latestOffsetRef.current,
+      initialOffset: props.initialOffset,
+      jumpToken: props.jumpToken,
+      previousJumpToken: prevScrollJumpRef.current,
+    });
     const layoutChanged = prevScrollLayoutRef.current !== scrollLayoutKey;
     const modeSwitched = !wasScrollLikeRef.current;
     prevScrollLayoutRef.current = scrollLayoutKey;
@@ -555,19 +594,22 @@ export function ReaderView(props: ReaderViewProps) {
     // 布局重建：段位置数据作废，等 onLayout 重新填充
     paragraphTopsRef.current = [];
     visibleIndexRef.current = null;
-    if (!chapterChanged && !modeSwitched && !layoutChanged) return;
-    const targetOffset = chapterChanged
-      ? props.initialOffset > 0
-        ? props.initialOffset
-        : props.chapterBaseOffset
-      : latestOffsetRef.current;
+    if (!decision.jump && !modeSwitched && !layoutChanged) return;
+    if (decision.jump) prevScrollJumpRef.current = props.jumpToken;
+    const targetOffset = decision.jump ? decision.offset : latestOffsetRef.current;
     latestOffsetRef.current = targetOffset;
     const startOffsets = props.paragraphs.map((p) => p.startOffset);
     pendingScrollIndexRef.current =
       startOffsets.length > 0 ? paragraphIndexForOffset(startOffsets, targetOffset) : null;
     tryScrollToPending();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.paragraphs, props.chapterBaseOffset, scrollLike, scrollLayoutKey]);
+  }, [
+    props.paragraphs,
+    props.chapterBaseOffset,
+    scrollLike,
+    scrollLayoutKey,
+    props.jumpToken,
+    props.initialOffset,
+  ]);
 
   // 滚动位置上报：顶边段变化时通知父级（统计/ETA/节流落库），替代 FlatList 的可视区回调
   const handleScroll = (event: { nativeEvent: { contentOffset: { y: number } } }): void => {
