@@ -155,7 +155,6 @@ export default function ProjectWorkbenchScreen() {
     offsetMap: OffsetMap;
   } | null>(null);
   const [pendingOffset, setPendingOffset] = useState(0);
-  const [lastPageOffset, setLastPageOffset] = useState(-1);
   const [restored, setRestored] = useState(false);
   const [dialog, setDialog] = useState<
     | { kind: 'rename'; chapterId: string; title: string; initial: string }
@@ -166,6 +165,12 @@ export default function ProjectWorkbenchScreen() {
     | null
   >(null);
   const lastSaveRef = useRef(0);
+  /** 最近一次阅读位置（章节 + 展示坐标 + 该章偏移映射），离开/切章时绕过节流补写一次（issue #202） */
+  const latestPositionRef = useRef<{
+    chapterId: string;
+    charOffset: number;
+    offsetMap: OffsetMap;
+  } | null>(null);
 
   // 阅读会话统计（v0.10.0）：进入阅读计时，离开/切视图结算时长与字数
   const readerSessionRef = useRef<{ at: number; startOffset: number } | null>(null);
@@ -208,6 +213,16 @@ export default function ProjectWorkbenchScreen() {
 
   const openChapter = useCallback(
     async (chapterId: string, charOffset = 0) => {
+      // 切章前补写旧章最后位置（issue #202）：节流窗口内的最后一次进度不能丢
+      const previous = latestPositionRef.current;
+      if (previous && previous.chapterId !== chapterId) {
+        lastSaveRef.current = 0;
+        void services.reading.savePosition(
+          projectId,
+          previous.chapterId,
+          previous.offsetMap.toSource(previous.charOffset),
+        );
+      }
       const result = await services.reading.getChapterText(projectId, chapterId);
       if (!result.ok) {
         library.setError(result.error.message);
@@ -225,6 +240,11 @@ export default function ProjectWorkbenchScreen() {
       // 阅读统计基点随切章重置（issue #32）：否则 charsRead = 跨章全书偏移差，字数统计虚高
       lastKnownOffsetRef.current = displayOffset;
       setCurrentOffset(displayOffset);
+      latestPositionRef.current = {
+        chapterId,
+        charOffset: displayOffset,
+        offsetMap: result.value.offsetMap,
+      };
       setView('reader');
     },
     [projectId, services, library],
@@ -499,6 +519,7 @@ export default function ProjectWorkbenchScreen() {
 
   const saveReadingPosition = useCallback(
     (chapterId: string, charOffset: number) => {
+      if (current) latestPositionRef.current = { chapterId, charOffset, offsetMap: current.offsetMap };
       const now = Date.now();
       if (now - lastSaveRef.current < 1500) return; // 节流
       lastSaveRef.current = now;
@@ -508,8 +529,8 @@ export default function ProjectWorkbenchScreen() {
     [current, projectId, services],
   );
 
-  // 滚动模式顶边段变化（阅读器按 scrollY 互查后上报）：统计基点/ETA/节流落库
-  const handleVisibleCharOffset = useCallback(
+  // 读到的位置变化（滚动顶边段 / 翻页页首）：统计基点 + ETA + 节流落库
+  const handleReaderOffset = useCallback(
     (charOffset: number) => {
       if (!current) return;
       lastKnownOffsetRef.current = charOffset;
@@ -518,6 +539,22 @@ export default function ProjectWorkbenchScreen() {
     },
     [current, saveReadingPosition],
   );
+
+  // 离开阅读视图（返回目录 / 切助手视图 / 卸载页面）时绕过节流补写最后位置（issue #202）
+  useEffect(() => {
+    if (view !== 'reader') return;
+    return () => {
+      const latest = latestPositionRef.current;
+      if (!latest) return;
+      lastSaveRef.current = 0;
+      void services.reading.savePosition(
+        projectId,
+        latest.chapterId,
+        latest.offsetMap.toSource(latest.charOffset),
+      );
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view]);
 
   if (loading) {
     return (
@@ -628,7 +665,7 @@ export default function ProjectWorkbenchScreen() {
         onPrevChapter={() => goChapterDelta(-1)}
         onNextChapter={() => goChapterDelta(1)}
         onSeekChapter={seekChapter}
-        onVisibleCharOffset={handleVisibleCharOffset}
+        onVisibleCharOffset={handleReaderOffset}
         onBack={() => {
           setHighlightRange(null);
           setView('chapters');
@@ -651,12 +688,7 @@ export default function ProjectWorkbenchScreen() {
         onToggleEyeCare={toggleEyeCare}
         onToggleMode={toggleReaderMode}
         onSelectPageTurnStyle={selectPageTurnStyle}
-        onPageChange={(charOffset) => {
-          setLastPageOffset(charOffset);
-          lastKnownOffsetRef.current = charOffset;
-          setCurrentOffset(charOffset);
-          saveReadingPosition(current.chapter.id, charOffset);
-        }}
+        onPageChange={handleReaderOffset}
         autoScrollStep={
           readerMode === 'scroll' && autoScrollSpeed !== 'off' && !autoScrollPaused
             ? autoScroll.stepPx
@@ -705,7 +737,9 @@ export default function ProjectWorkbenchScreen() {
         playPageSound={playPageSound}
         immersive={immersive}
         onAddBookmark={() => {
-          const offset = lastPageOffset >= 0 ? lastPageOffset : pendingOffset;
+          // 当前偏移：openChapter 初始化为恢复点，滚动模式由 onVisibleCharOffset 持续更新，
+          // 翻页模式由 onPageChange 更新（issue #202：不再用只在翻页路径写入的旧值）
+          const offset = currentOffset;
           // 偏移是全书坐标，摘录从章内切片取：减章节基址（issue #200）
           const base = current.chapter.startOffset;
           const local = Math.max(0, offset - base);

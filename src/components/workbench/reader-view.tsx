@@ -465,23 +465,30 @@ export function ReaderView(props: ReaderViewProps) {
   // 位置记忆：进入用恢复偏移；此后记录用户实际所在页首，排版变化后不回跳
   const currentOffsetRef = useRef(props.initialOffset > 0 ? props.initialOffset : props.chapterBaseOffset);
   const chapterBaseRef = useRef(props.chapterBaseOffset);
+  /** 最近一次真实阅读位置（滚动段变化 / 翻页页首 / 恢复偏移都写这里）：书签与模式切换用它 */
+  const latestOffsetRef = useRef(props.initialOffset > 0 ? props.initialOffset : props.chapterBaseOffset);
 
-  // 页定位：章节切换 → 恢复/起始偏移；同章排版变化（含工具条显隐导致的高度变化）→ 当前页首
+  // 页定位：章节切换 → 恢复/起始偏移；模式切换/排版变化 → 以「当前位置」为锚点重新定位
   useEffect(() => {
-    if (scrollLike || props.mode !== 'paged' || pages.length === 0) return;
+    if (scrollLike || props.mode !== 'paged' || pages.length === 0) {
+      // 滚动模式期间换章：同步基址，避免之后切到翻页误判成章切换而丢掉当前位置
+      if (scrollLike) chapterBaseRef.current = props.chapterBaseOffset;
+      return;
+    }
     const chapterChanged = chapterBaseRef.current !== props.chapterBaseOffset;
     chapterBaseRef.current = props.chapterBaseOffset;
     const offset = chapterChanged
       ? props.initialOffset > 0
         ? props.initialOffset
         : props.chapterBaseOffset
-      : currentOffsetRef.current;
-    if (chapterChanged) currentOffsetRef.current = offset;
+      : latestOffsetRef.current;
+    currentOffsetRef.current = offset;
+    latestOffsetRef.current = offset;
     goToPage(pageForOffset(pages, offset));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.chapterBaseOffset, pages.length, props.mode, props.pageTurnStyle, contentSize?.h]);
+  }, [props.chapterBaseOffset, pages, metrics, props.mode, props.pageTurnStyle, contentSize?.h, scrollLike]);
 
-  // 滚动模式定位：切章 → 恢复/起始偏移所在段（此前滚动模式只有章级恢复，无段级）。
+  // 滚动模式定位：切章 → 恢复/起始偏移所在段；模式切换/排版变化 → 以「当前位置」为锚点重新定位。
   // 布局未必立刻就绪：先记 pending，onLayout/onContentSizeChange 兜底触发 tryScrollToPending。
   const tryScrollToPending = (): void => {
     const index = pendingScrollIndexRef.current;
@@ -491,21 +498,37 @@ export function ReaderView(props: ReaderViewProps) {
     pendingScrollIndexRef.current = null;
     scrollRef.current?.scrollTo({ y: Math.max(top, 0), animated: false });
   };
+  const scrollLayoutKey = `${props.fontSize}|${props.lineSpacing}|${props.margin}|${props.paragraphSpacing}|${props.indentEnabled ? 1 : 0}`;
+  const prevScrollLayoutRef = useRef(scrollLayoutKey);
+  const wasScrollLikeRef = useRef(false);
   useEffect(() => {
+    if (!scrollLike) {
+      wasScrollLikeRef.current = false;
+      scrollChapterBaseRef.current = props.chapterBaseOffset;
+      return;
+    }
+    const chapterChanged = scrollChapterBaseRef.current !== props.chapterBaseOffset;
+    const layoutChanged = prevScrollLayoutRef.current !== scrollLayoutKey;
+    const modeSwitched = !wasScrollLikeRef.current;
+    prevScrollLayoutRef.current = scrollLayoutKey;
+    wasScrollLikeRef.current = true;
+    scrollChapterBaseRef.current = props.chapterBaseOffset;
+    // 布局重建：段位置数据作废，等 onLayout 重新填充
     paragraphTopsRef.current = [];
     visibleIndexRef.current = null;
-    const chapterChanged = scrollChapterBaseRef.current !== props.chapterBaseOffset;
-    scrollChapterBaseRef.current = props.chapterBaseOffset;
-    if (!scrollLike) return;
-    if (!chapterChanged) return;
-    const targetOffset =
-      props.initialOffset > 0 ? props.initialOffset : props.chapterBaseOffset;
+    if (!chapterChanged && !modeSwitched && !layoutChanged) return;
+    const targetOffset = chapterChanged
+      ? props.initialOffset > 0
+        ? props.initialOffset
+        : props.chapterBaseOffset
+      : latestOffsetRef.current;
+    latestOffsetRef.current = targetOffset;
     const startOffsets = props.paragraphs.map((p) => p.startOffset);
     pendingScrollIndexRef.current =
       startOffsets.length > 0 ? paragraphIndexForOffset(startOffsets, targetOffset) : null;
     tryScrollToPending();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.paragraphs, props.mode, props.pageTurnStyle]);
+  }, [props.paragraphs, props.chapterBaseOffset, scrollLike, scrollLayoutKey]);
 
   // 滚动位置上报：顶边段变化时通知父级（统计/ETA/节流落库），替代 FlatList 的可视区回调
   const handleScroll = (event: { nativeEvent: { contentOffset: { y: number } } }): void => {
@@ -517,6 +540,7 @@ export function ReaderView(props: ReaderViewProps) {
     const index = paragraphIndexAtScrollY(tops, y);
     if (index === visibleIndexRef.current) return;
     visibleIndexRef.current = index;
+    latestOffsetRef.current = props.paragraphs[index].startOffset;
     props.onVisibleCharOffset(props.paragraphs[index].startOffset);
   };
 
@@ -524,6 +548,19 @@ export function ReaderView(props: ReaderViewProps) {
     const x = (event as { nativeEvent: { contentOffset: { x: number } } }).nativeEvent.contentOffset.x;
     const w = Math.max(pageWidth, 1);
     return Math.round(x / w);
+  };
+
+  /**
+   * 翻页模式页位置变化（issue #202）：平移/瞬切经 PagerView.onPageSelected，
+   * 覆盖/仿真经 FlatList.onScroll——三条路径统一在此落 currentOffsetRef /
+   * latestOffsetRef 并回调 onPageChange（此前覆盖/仿真只改 ref，不落库、不更新 ETA）。
+   */
+  const handlePageSettled = (index: number): void => {
+    const page = pages[index];
+    if (!page) return;
+    currentOffsetRef.current = page.startOffset;
+    latestOffsetRef.current = page.startOffset;
+    props.onPageChange(page.startOffset);
   };
 
   // 点击分区：左 1/3 上一页（页首接上一章），右 1/3 下一页（页尾接下一章），中 1/3 显隐工具条
@@ -1457,11 +1494,7 @@ export function ReaderView(props: ReaderViewProps) {
               onPageSelected={(e) => {
                 currentPageRef.current = e.nativeEvent.position;
                 setActivePage(e.nativeEvent.position);
-                const page = pages[e.nativeEvent.position];
-                if (page) {
-                  currentOffsetRef.current = page.startOffset;
-                  props.onPageChange(page.startOffset);
-                }
+                handlePageSettled(e.nativeEvent.position);
               }}
             >
               {pages.map((page) =>
@@ -1494,9 +1527,10 @@ export function ReaderView(props: ReaderViewProps) {
                 useNativeDriver: true,
                 listener: (event) => {
                   const idx = coverPageFromScroll(event);
+                  if (idx === currentPageRef.current) return;
                   currentPageRef.current = idx;
-                  const page = pages[idx];
-                  if (page) currentOffsetRef.current = page.startOffset;
+                  setActivePage(idx);
+                  handlePageSettled(idx);
                 },
               })}
               renderItem={({ item: page }) => (
@@ -1551,9 +1585,10 @@ export function ReaderView(props: ReaderViewProps) {
                 useNativeDriver: true,
                 listener: (event) => {
                   const idx = coverPageFromScroll(event);
+                  if (idx === currentPageRef.current) return;
                   currentPageRef.current = idx;
-                  const page = pages[idx];
-                  if (page) currentOffsetRef.current = page.startOffset;
+                  setActivePage(idx);
+                  handlePageSettled(idx);
                 },
               })}
               renderItem={({ item: page }) => (
