@@ -1,5 +1,5 @@
 import { splitParagraphs, type Paragraph } from '@/domain/source';
-import { applyReplacementsWithMap, deserializeRules, type OffsetMap } from '@/domain/replacement';
+import { applyReplacementsWithMap, deserializeRules, withChapterBase, type OffsetMap } from '@/domain/replacement';
 import type { ReadingStateRepository } from '@/domain/ports';
 import { errError, ok, type Result } from '@/domain/result';
 import type { Chapter } from '@/domain/types';
@@ -105,9 +105,12 @@ export function createReadingService(deps: ReadingDeps) {
       if (deps.settingsRepository) {
         rulesJson = await deps.settingsRepository.get('replacement-rules');
       }
-      const offsetMap = applyReplacementsWithMap(
-        rawText,
-        rulesJson ? deserializeRules(rulesJson) : [],
+      // B1：净化只影响展示，audio/TTS 仍用原文；偏移通过 offsetMap 往返。
+      // issue #200：applyReplacementsWithMap 是章内局部映射（切片从 0 起），
+      // 而阅读器/书签/划线/位置全部用全书偏移——必须按章节基址升格后再下发。
+      const offsetMap = withChapterBase(
+        applyReplacementsWithMap(rawText, rulesJson ? deserializeRules(rulesJson) : []),
+        chapter.startOffset,
       );
       const chapterText = offsetMap.text;
       return ok({
