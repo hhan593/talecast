@@ -1607,7 +1607,8 @@ export function ReaderView(props: ReaderViewProps) {
                     },
                   ]}
                 >
-                  <Pressable className="flex-1" onPress={handleTextTap}>
+                  {/* issue #212：页内容按 layoutMarginPx 留白，与 slide/滚动同一套 metrics */}
+                  <Pressable className="flex-1" style={{ paddingHorizontal: layoutMarginPx }} onPress={handleTextTap}>
                     {chunksForPage(page).map((chunk) => renderChunk(chunk, page))}
                     {pageNumRow(page)}
                   </Pressable>
@@ -1647,7 +1648,8 @@ export function ReaderView(props: ReaderViewProps) {
                     coverTransforms[page.ordinal],
                   ]}
                 >
-                  <Pressable className="flex-1" onPress={handleTextTap}>
+                  {/* issue #212：同 curl，按 layoutMarginPx 加左右页边距 */}
+                  <Pressable className="flex-1" style={{ paddingHorizontal: layoutMarginPx }} onPress={handleTextTap}>
                     {chunksForPage(page).map((chunk) => renderChunk(chunk, page))}
                     {pageNumRow(page)}
                   </Pressable>
