@@ -681,6 +681,11 @@ export function ReaderView(props: ReaderViewProps) {
       setControlsVisible(false);
       return;
     }
+    // issue #218：选区打开时点正文 = 取消选区（不翻页、不切工具条）
+    if (props.longPressRange) {
+      props.onLongPressText(null);
+      return;
+    }
     if (scrollLike) {
       // 滚动式交互没有分区翻页，整屏点击即显隐；自动阅读中仍按旧语义暂停/继续
       props.onScrollTap();
