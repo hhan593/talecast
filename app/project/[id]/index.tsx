@@ -666,7 +666,11 @@ export default function ProjectWorkbenchScreen() {
         initialOffset={pendingOffset}
         jumpToken={jumpToken}
         highlightOffset={
-          playback.state.chapterId === current.chapter.id ? playback.state.segmentStartOffset : null
+          // issue #220：segmentStartOffset 是原文（落库）偏移，阅读器页面/段落都是展示偏移，
+          // 与 highlightRange / wordHighlight 同口径——必须经 offsetMap.toDisplay 转换
+          playback.state.chapterId === current.chapter.id && playback.state.segmentStartOffset !== null
+            ? current.offsetMap.toDisplay(playback.state.segmentStartOffset)
+            : null
         }
         highlightRange={
           highlightRange && current
