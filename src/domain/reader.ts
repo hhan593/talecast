@@ -203,3 +203,31 @@ export const PARAGRAPH_SPACINGS = { compact: 4, standard: 12, relaxed: 20 } as c
 export type ParagraphSpacingKey = keyof typeof PARAGRAPH_SPACINGS;
 export const MARGINS = { narrow: 12, standard: 20, wide: 32 } as const;
 export type MarginKey = keyof typeof MARGINS;
+
+/**
+ * 阅读器定位决策（issue #206）：页面收到「跳转目标偏移」时决定用哪个偏移、
+ * 是否要重新定位。
+ *
+ * - 跨章（章节基址变化）：优先用跳转目标（恢复点/书签/搜索命中），否则用章节起点。
+ * - 同章但带来了新的显式跳转（jumpToken 变化，如点同章书签/搜索命中）：用跳转目标。
+ * - 其余情况（排版变化/模式切换/首挂载）：沿用最近一次真实阅读位置，不回跳。
+ */
+export function resolveReaderTarget(input: {
+  chapterBaseOffset: number;
+  chaptersPreviousBase: number | null;
+  currentOffset: number;
+  initialOffset: number;
+  jumpToken: number;
+  previousJumpToken: number | null;
+}): { offset: number; jump: boolean } {
+  const chapterChanged = input.chaptersPreviousBase !== input.chapterBaseOffset;
+  const explicitJump = input.jumpToken !== input.previousJumpToken;
+  const hasInitial = input.initialOffset > input.chapterBaseOffset;
+  if (chapterChanged) {
+    return { offset: hasInitial ? input.initialOffset : input.chapterBaseOffset, jump: true };
+  }
+  if (explicitJump) {
+    return { offset: hasInitial ? input.initialOffset : input.chapterBaseOffset, jump: true };
+  }
+  return { offset: input.currentOffset, jump: false };
+}

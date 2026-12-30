@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { nextTheme, isReaderThemeKey, READER_THEMES, THEME_CYCLE } from './reader-theme';
-import { paginateText, paragraphIndexAtScrollY, paragraphIndexForOffset } from './reader';
+import { paginateText, paragraphIndexAtScrollY, paragraphIndexForOffset, resolveReaderTarget } from './reader';
 
 describe('reader theme', () => {
   it('主题循环：四套主题顺序循环', () => {
@@ -112,5 +112,49 @@ describe('v0.19.x 滚动模式位置互查（issue #64 收尾）', () => {
     expect(paragraphIndexForOffset(starts, 159)).toBe(0);
     expect(paragraphIndexForOffset(starts, 161)).toBe(1);
     expect(paragraphIndexForOffset(starts, 250)).toBe(2); // 段中间仍在末段
+  });
+});
+
+describe('resolveReaderTarget（issue #206）', () => {
+  const base = {
+    chapterBaseOffset: 1000,
+    chaptersPreviousBase: 1000,
+    currentOffset: 1400,
+    initialOffset: 1200,
+    jumpToken: 1,
+    previousJumpToken: 1,
+  };
+
+  it('同章无新跳转：沿用当前阅读位置，不跳', () => {
+    expect(resolveReaderTarget(base)).toEqual({ offset: 1400, jump: false });
+  });
+
+  it('同章且带来新的显式跳转：跳到 initialOffset', () => {
+    expect(resolveReaderTarget({ ...base, jumpToken: 2 })).toEqual({ offset: 1200, jump: true });
+  });
+
+  it('跨章：优先跳转目标，未带恢复点则落到章节起点', () => {
+    expect(
+      resolveReaderTarget({ ...base, chapterBaseOffset: 2000, chaptersPreviousBase: 1000, initialOffset: 2050 }),
+    ).toEqual({ offset: 2050, jump: true });
+    expect(
+      resolveReaderTarget({ ...base, chapterBaseOffset: 2000, chaptersPreviousBase: 1000, initialOffset: 0 }),
+    ).toEqual({ offset: 2000, jump: true });
+  });
+
+  it('首次挂载（previousBase 为 null）视同跨章：用恢复点或章节起点', () => {
+    expect(
+      resolveReaderTarget({ ...base, chaptersPreviousBase: null, initialOffset: 1200 }),
+    ).toEqual({ offset: 1200, jump: true });
+    expect(
+      resolveReaderTarget({ ...base, chaptersPreviousBase: null, initialOffset: 0 }),
+    ).toEqual({ offset: 1000, jump: true });
+  });
+
+  it('同章但 initialOffset 恰等于章节起点（0 偏移书签）：视为显式跳回章节起点', () => {
+    expect(resolveReaderTarget({ ...base, jumpToken: 3, initialOffset: 1000 })).toEqual({
+      offset: 1000,
+      jump: true,
+    });
   });
 });

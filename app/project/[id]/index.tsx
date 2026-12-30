@@ -154,6 +154,8 @@ export default function ProjectWorkbenchScreen() {
     offsetMap: OffsetMap;
   } | null>(null);
   const [pendingOffset, setPendingOffset] = useState(0);
+  /** 显式跳转序号（issue #206）：openChapter 每次调用自增，同章跳转靠它通知阅读器重新定位 */
+  const [jumpToken, setJumpToken] = useState(0);
   const [restored, setRestored] = useState(false);
   const [dialog, setDialog] = useState<
     | { kind: 'rename'; chapterId: string; title: string; initial: string }
@@ -236,6 +238,7 @@ export default function ProjectWorkbenchScreen() {
       // 落库偏移是原文坐标，阅读器用展示坐标（B1）
       const displayOffset = result.value.offsetMap.toDisplay(charOffset);
       setPendingOffset(displayOffset);
+      setJumpToken((n) => n + 1);
       // 阅读统计基点随切章重置（issue #32）：否则 charsRead = 跨章全书偏移差，字数统计虚高
       lastKnownOffsetRef.current = displayOffset;
       setCurrentOffset(displayOffset);
@@ -446,20 +449,21 @@ export default function ProjectWorkbenchScreen() {
         : [],
     [annotations.annotations, current],
   );
-  /** 书签列表（v0.19.0 阅读器底栏入口）：补上章节标题，供阅读器直接展示 */
+  /**
+   * 书签列表（v0.19.0 阅读器底栏入口）：补上章节标题，供阅读器直接展示。
+   * issue #206：charOffset 保持原文（落库）坐标——点击后走 openChapter 统一 toDisplay；
+   * 此前同章书签先转成展示坐标再被 openChapter 当原文坐标二次转换，净化规则下会错位。
+   */
   const readerBookmarks = useMemo<ReaderBookmark[]>(
     () =>
       bookmarks.bookmarks.map((bookmark) => ({
         id: bookmark.id,
         chapterId: bookmark.chapterId,
-        charOffset:
-          current && bookmark.chapterId === current.chapter.id
-            ? current.offsetMap.toDisplay(bookmark.charOffset)
-            : bookmark.charOffset,
+        charOffset: bookmark.charOffset,
         excerpt: bookmark.excerpt,
         chapterTitle: chapters.find((chapter) => chapter.id === bookmark.chapterId)?.title ?? '',
       })),
-    [bookmarks.bookmarks, chapters, current],
+    [bookmarks.bookmarks, chapters],
   );
 
   const handleAnnotate = useCallback(
@@ -639,6 +643,7 @@ export default function ProjectWorkbenchScreen() {
         eyeCare={readerEyeCare}
         pageTurnStyle={pageTurnStyle}
         initialOffset={pendingOffset}
+        jumpToken={jumpToken}
         highlightOffset={
           playback.state.chapterId === current.chapter.id ? playback.state.segmentStartOffset : null
         }
