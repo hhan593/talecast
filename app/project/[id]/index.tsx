@@ -454,6 +454,7 @@ export default function ProjectWorkbenchScreen() {
         ? annotations.annotations
             .filter((a) => a.chapterId === current.chapter.id)
             .map((a) => ({
+              id: a.id,
               start: Math.min(current.offsetMap.toDisplay(a.startOffset), current.offsetMap.toDisplay(a.endOffset)),
               end: Math.max(current.offsetMap.toDisplay(a.startOffset), current.offsetMap.toDisplay(a.endOffset)),
             }))
@@ -764,6 +765,7 @@ export default function ProjectWorkbenchScreen() {
         longPressRange={longPressRange}
         onLongPressText={setLongPressRange}
         onAnnotate={handleAnnotate}
+        onDeleteAnnotation={(annotationId) => void annotations.remove(annotationId)}
         fontFamily={readerFontFamily}
         onSelectFontFamily={selectFontFamily}
         chapterEta={chapterEta}
