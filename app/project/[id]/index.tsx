@@ -532,6 +532,18 @@ export default function ProjectWorkbenchScreen() {
     [current, projectId, services],
   );
 
+  /** 当前位置是否已收藏（issue #208）：顶栏书签图标据此显示实心 */
+  const bookmarkedHere = useMemo(
+    () =>
+      current !== null &&
+      bookmarks.bookmarks.some(
+        (bookmark) =>
+          bookmark.chapterId === current.chapter.id &&
+          bookmark.charOffset === current.offsetMap.toSource(currentOffset),
+      ),
+    [bookmarks.bookmarks, current, currentOffset],
+  );
+
   // 读到的位置变化（滚动顶边段 / 翻页页首）：统计基点 + ETA + 节流落库
   const handleReaderOffset = useCallback(
     (charOffset: number) => {
@@ -747,8 +759,17 @@ export default function ProjectWorkbenchScreen() {
           const base = current.chapter.startOffset;
           const local = Math.max(0, offset - base);
           const excerpt = current.chapterText.slice(local, local + 20);
-          void bookmarks.add(current.chapter.id, current.offsetMap.toSource(offset), excerpt);
+          // issue #208：添加结果给非阻塞反馈（added / exists），不再静默
+          void bookmarks
+            .add(current.chapter.id, current.offsetMap.toSource(offset), excerpt)
+            .then((result) => {
+              if (!result.ok) return;
+              setToastMsg(
+                t(result.value === 'added' ? 'reader.bookmarkAdded' : 'reader.bookmarkExists'),
+              );
+            });
         }}
+        bookmarkedHere={bookmarkedHere}
         bookmarks={readerBookmarks}
         onOpenBookmark={(bookmark) => {
           setHighlightRange(null);
@@ -827,6 +848,8 @@ export default function ProjectWorkbenchScreen() {
           },
         })}
       </SideDrawer>
+      {/* issue #208：阅读视图也要挂 Toast——书签添加/已存在的反馈在此视图内触发 */}
+      <Toast message={toastMsg} onDone={() => setToastMsg(null)} />
       </View>
     );
   }

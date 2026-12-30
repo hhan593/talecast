@@ -171,6 +171,8 @@ export interface ReaderViewProps {
   onToggleIndent(): void;
   onToggleJustify(): void;
   onAddBookmark(): void;
+  /** 当前位置是否已收藏（issue #208）：顶栏书签图标据此显示实心 */
+  bookmarkedHere: boolean;
   /** 书签列表（v0.19.0）：底栏「书签」入口升起面板 */
   bookmarks: ReaderBookmark[];
   onOpenBookmark(bookmark: ReaderBookmark): void;
@@ -1429,7 +1431,7 @@ export function ReaderView(props: ReaderViewProps) {
   // ---------------------------------------------------------------- 底栏
 
   const renderEntry = (params: {
-    icon: 'list' | 'bookmarks-outline' | 'moon' | 'settings-outline';
+    icon: 'list' | 'bookmarks-outline' | 'bookmarks' | 'moon' | 'settings-outline';
     label: string;
     active?: boolean;
     onPress: () => void;
@@ -1492,13 +1494,18 @@ export function ReaderView(props: ReaderViewProps) {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t('reader.addBookmark')}
+              accessibilityState={{ selected: props.bookmarkedHere }}
               className="h-11 w-11 items-center justify-center"
               onPress={() => {
                 hapticLight();
                 props.onAddBookmark();
               }}
             >
-              <Ionicons name="bookmark-outline" size={19} color={theme.textHex} />
+              <Ionicons
+                name={props.bookmarkedHere ? 'bookmark' : 'bookmark-outline'}
+                size={19}
+                color={props.bookmarkedHere ? theme.actionHex : theme.textHex}
+              />
             </Pressable>
             <Pressable
               accessibilityRole="button"
@@ -1831,9 +1838,10 @@ export function ReaderView(props: ReaderViewProps) {
               onPress: () => openSheet('catalog'),
             })}
             {renderEntry({
-              icon: 'bookmarks-outline',
+              // issue #208：当前位置已收藏时底栏入口也显示实心
+              icon: props.bookmarkedHere ? 'bookmarks' : 'bookmarks-outline',
               label: t('reader.bookmark'),
-              active: sheet === 'bookmarks',
+              active: sheet === 'bookmarks' || props.bookmarkedHere,
               onPress: () => openSheet('bookmarks'),
             })}
             {renderEntry({
