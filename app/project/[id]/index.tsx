@@ -1252,7 +1252,7 @@ export default function ProjectWorkbenchScreen() {
           ) : null}
           {bookSearch.results !== null && bookSearch.results.length === 0 ? (
             <Text className="mt-6 text-center text-sm text-muted dark:text-muted-night">
-              {t('workbench.searchEmpty', { query: searchInput.trim() })}
+              {t('workbench.searchEmpty', { query: bookSearch.searchedQuery })}
             </Text>
           ) : null}
           <FlatList
@@ -1263,7 +1263,8 @@ export default function ProjectWorkbenchScreen() {
               <Pressable accessibilityRole="button"
                 className="rounded-xl bg-card px-4 py-3 dark:bg-card-night"
                 onPress={() => {
-                  const length = searchInput.trim().length;
+                  // issue #216：高亮长度用「产生这批结果的查询词」，改过输入框也不会错位
+                  const length = bookSearch.searchedQuery.length;
                   setHighlightRange({ start: item.charOffset, end: item.charOffset + length });
                   void openChapter(item.chapterId, item.charOffset);
                 }}

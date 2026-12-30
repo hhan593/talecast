@@ -7,16 +7,20 @@ import type { BookSearchResult } from '@/services/search';
 export function useBookSearch(projectId: string) {
   const services = useServices();
   const [results, setResults] = useState<BookSearchResult[] | null>(null);
+  /** 产生当前 results 的查询词（issue #216）：点击高亮长度/空态文案用它，而不是输入框现值 */
+  const [searchedQuery, setSearchedQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const search = useCallback(
     async (query: string) => {
-      if (query.trim().length === 0) return;
+      const trimmed = query.trim();
+      if (trimmed.length === 0) return;
       setBusy(true);
       setError(null);
       try {
-        const result = await services.search.searchBook(projectId, query);
+        const result = await services.search.searchBook(projectId, trimmed);
+        setSearchedQuery(trimmed);
         if (!result.ok) {
           setError(result.error.message);
           setResults(null);
@@ -33,7 +37,8 @@ export function useBookSearch(projectId: string) {
   const clear = useCallback(() => {
     setResults(null);
     setError(null);
+    setSearchedQuery('');
   }, []);
 
-  return { results, busy, error, search, clear };
+  return { results, searchedQuery, busy, error, search, clear };
 }
