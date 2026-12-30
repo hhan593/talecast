@@ -99,6 +99,9 @@ export function useReaderPreferences(
       if (Number.isFinite(parsed)) setReaderBrightnessState(Math.min(1, Math.max(0.35, parsed)));
     });
     void services.settings.getSetting('reader-eye-care').then((v) => setReaderEyeCareState(v === 'on'));
+    void services.settings.getSetting('reader-auto-scroll').then((v) => {
+      if (v === 'off' || v === 'slow' || v === 'standard' || v === 'fast') setAutoScrollSpeedState(v);
+    });
   }, [projectId, services]);
 
   useEffect(() => {
@@ -121,8 +124,13 @@ export function useReaderPreferences(
   const cycleAutoScroll = useCallback(() => {
     setAutoScrollPausedState(false);
     const cycle: AutoScrollSpeed[] = ['off', 'slow', 'standard', 'fast'];
-    setAutoScrollSpeedState((prev) => cycle[(cycle.indexOf(prev) + 1) % cycle.length]);
-  }, []);
+    setAutoScrollSpeedState((prev) => {
+      const next = cycle[(cycle.indexOf(prev) + 1) % cycle.length];
+      // 自动滚屏档位持久化（issue #204）：此前每次进书都回到 off
+      void services.settings.setSetting('reader-auto-scroll', next);
+      return next;
+    });
+  }, [services]);
   const toggleAutoScrollPause = useCallback(() => {
     if (autoScrollSpeed !== 'off') setAutoScrollPausedState((p) => !p);
   }, [autoScrollSpeed]);

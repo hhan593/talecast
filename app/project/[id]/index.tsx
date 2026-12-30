@@ -115,7 +115,6 @@ export default function ProjectWorkbenchScreen() {
     readerEyeCare,
     readerFontFamily,
     immersive,
-    pageSound,
     wordKaraoke,
     dialogueVoices,
     autoScrollSpeed,
@@ -733,7 +732,6 @@ export default function ProjectWorkbenchScreen() {
         sleepLabel={sleepLabel}
         onCycleSleep={() => void cycleSleep()}
         volumeEvent={volumeEvent}
-        pageSoundEnabled={pageSound}
         playPageSound={playPageSound}
         immersive={immersive}
         onAddBookmark={() => {
@@ -753,7 +751,6 @@ export default function ProjectWorkbenchScreen() {
         }}
         onDeleteBookmark={(bookmarkId) => void bookmarks.remove(bookmarkId)}
         onOpenDrawer={() => setReaderDrawerOpen(true)}
-        onOpenCatalog={() => undefined}
         catalogChapters={chapters.map((c) => ({ id: c.id, title: c.title }))}
         catalogIndex={Math.max(chapterIndex, 0)}
         onSeekCatalogChapter={seekChapter}
