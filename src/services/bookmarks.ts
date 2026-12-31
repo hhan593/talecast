@@ -1,5 +1,5 @@
 import type { BookmarkRepository } from '@/domain/ports';
-import { ok, type Result } from '@/domain/result';
+import { errError, errorMessage, ok, type Result } from '@/domain/result';
 import type { BookmarkRecord } from '@/domain/types';
 
 /**
@@ -40,8 +40,13 @@ export function createBookmarksService(deps: BookmarksDeps) {
     },
 
     async removeBookmark(bookmarkId: string): Promise<Result<null>> {
-      await deps.bookmarkRepository.remove(bookmarkId);
-      return ok(null);
+      try {
+        await deps.bookmarkRepository.remove(bookmarkId);
+        return ok(null);
+      } catch (error) {
+        // issue #288：此前异常直接拒绝 Promise，从不返回 errError
+        return errError('bookmarkRemoveFailed', { reason: errorMessage(error) });
+      }
     },
   };
 }

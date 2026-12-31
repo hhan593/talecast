@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import type { AnnotationRepository } from '@/domain/ports';
 import { createAnnotationsService } from './annotations';
 import {
   FakeAnnotationRepository,
@@ -7,7 +8,10 @@ import {
   FakeReceiptStore,
   FakeSourceFileStore } from './fakes';
 
-async function setup(share?: (file: { name: string; content: string; mimeType: string }) => Promise<void>) {
+async function setup(
+  share?: (file: { name: string; content: string; mimeType: string }) => Promise<void>,
+  annotationRepository: AnnotationRepository = new FakeAnnotationRepository(),
+) {
   const project = { id: 'p1', title: '示例书', description: '', tags: [], revision: 0, createdAt: 1, updatedAt: 1 };
   const projects = new FakeProjectRepository([project]);
   const library = {
@@ -22,7 +26,7 @@ async function setup(share?: (file: { name: string; content: string; mimeType: s
   const fullText = '第一章\n' + '正文内容若干字。'.repeat(10) + '末尾。';
   await files.writeDecodedText('b', fullText);
   const service = createAnnotationsService({
-    annotationRepository: new FakeAnnotationRepository(),
+    annotationRepository,
     libraryRepository: library,
     projectRepository: projects,
     sourceFileStore: files,
@@ -68,8 +72,24 @@ describe('v0.12.0 划线与笔记（service）', () => {
     if (!added.ok) throw new Error(added.error.message);
     await service.setNote(added.value.annotation.id, '更新后的笔记');
     expect((await service.listAnnotations('p1'))[0].note).toBe('更新后的笔记');
-    await service.removeAnnotation(added.value.annotation.id);
+    const removed = await service.removeAnnotation(added.value.annotation.id);
+    expect(removed.ok).toBe(true);
     expect((await service.listAnnotations('p1')).length).toBe(0);
+  });
+
+  it('删除标注：仓储抛错收敛为 annotationRemoveFailed 并带 reason（issue #288）', async () => {
+    class ThrowingRemoveRepository extends FakeAnnotationRepository {
+      override async remove(_id: string): Promise<void> {
+        throw new Error('database is locked');
+      }
+    }
+    const { service } = await setup(undefined, new ThrowingRemoveRepository());
+    const result = await service.removeAnnotation('a1');
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.code).toBe('storage');
+    expect(result.error.message).toContain('删除标注失败');
+    expect(result.error.message).toContain('database is locked');
   });
 
   it('Markdown 导出：书名来自项目、摘录来自原文', async () => {

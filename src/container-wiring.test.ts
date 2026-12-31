@@ -408,4 +408,27 @@ describe('组合根与 UI 接线守卫（B8）', () => {
       expect(readFileSync(file, 'utf-8'), file).not.toContain('amber-600');
     }
   });
+
+  it('删除标注 / 书签失败必须透出 Result 并经 toast 可见（issue #288）', async () => {
+    const annotations = await readSource('src/services/annotations.ts');
+    expect(annotations).toContain('async removeAnnotation(annotationId: string): Promise<Result<null>>');
+    expect(annotations).toContain("errError('annotationRemoveFailed', { reason: errorMessage(error) })");
+    const bookmarks = await readSource('src/services/bookmarks.ts');
+    expect(bookmarks).toContain("errError('bookmarkRemoveFailed', { reason: errorMessage(error) })");
+    const errors = await readSource('src/domain/errors.ts');
+    expect(errors).toContain('annotationRemoveFailed:');
+    expect(errors).toContain('bookmarkRemoveFailed:');
+    // 两个 hook 都检查 Result 并把失败透给调用方；零消费的 lastError 死状态已删除
+    const annHook = await readSource('src/hooks/use-annotations.ts');
+    expect(annHook).not.toContain('lastError');
+    expect(annHook).toMatch(/const result = await services\.annotations\.removeAnnotation\(annotationId\);/);
+    expect(annHook).toMatch(/if \(!result\.ok\) return result;/);
+    const bmHook = await readSource('src/hooks/use-bookmarks.ts');
+    expect(bmHook).toMatch(/const result = await services\.bookmarks\.removeBookmark\(bookmarkId\);/);
+    // 工作台 4 处删除调用点（阅读器标注/书签 + 目录书签/笔记列表）都接 toastOnFailure
+    const workbench = await readSource('app/project/[id]/index.tsx');
+    expect((workbench.match(/annotations\.remove\([^)]*\)\.then\(toastOnFailure\)/g) ?? []).length).toBe(2);
+    expect((workbench.match(/bookmarks\.remove\([^)]*\)\.then\(toastOnFailure\)/g) ?? []).length).toBe(2);
+    expect(workbench).not.toMatch(/void (annotations|bookmarks)\.remove\([^)]*\)(?!\.then)/);
+  });
 });

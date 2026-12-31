@@ -791,7 +791,7 @@ export default function ProjectWorkbenchScreen() {
         longPressRange={longPressRange}
         onLongPressText={setLongPressRange}
         onAnnotate={handleAnnotate}
-        onDeleteAnnotation={(annotationId) => void annotations.remove(annotationId)}
+        onDeleteAnnotation={(annotationId) => void annotations.remove(annotationId).then(toastOnFailure)}
         fontFamily={readerFontFamily}
         onSelectFontFamily={selectFontFamily}
         chapterEta={chapterEta}
@@ -824,7 +824,7 @@ export default function ProjectWorkbenchScreen() {
           setHighlightRange(null);
           void openChapter(bookmark.chapterId, bookmark.charOffset);
         }}
-        onDeleteBookmark={(bookmarkId) => void bookmarks.remove(bookmarkId)}
+        onDeleteBookmark={(bookmarkId) => void bookmarks.remove(bookmarkId).then(toastOnFailure)}
         onOpenDrawer={() => setReaderDrawerOpen(true)}
         catalogChapters={chapters.map((c) => ({ id: c.id, title: c.title }))}
         catalogIndex={Math.max(chapterIndex, 0)}
@@ -1171,7 +1171,7 @@ export default function ProjectWorkbenchScreen() {
                 onPress={() =>
                   Alert.alert(t('common.delete'), t('annotations.deleteBookmarkConfirm'), [
                     { text: t('common.cancel'), style: 'cancel' },
-                    { text: t('common.delete'), style: 'destructive', onPress: () => void bookmarks.remove(item.id) },
+                    { text: t('common.delete'), style: 'destructive', onPress: () => void bookmarks.remove(item.id).then(toastOnFailure) },
                   ])
                 }
               >
@@ -1248,7 +1248,7 @@ export default function ProjectWorkbenchScreen() {
                       onPress={() =>
                         Alert.alert(t('common.delete'), t('annotations.deleteNoteConfirm'), [
                           { text: t('common.cancel'), style: 'cancel' },
-                          { text: t('common.delete'), style: 'destructive', onPress: () => void annotations.remove(item.id) },
+                          { text: t('common.delete'), style: 'destructive', onPress: () => void annotations.remove(item.id).then(toastOnFailure) },
                         ])
                       }
                     >

@@ -8,7 +8,6 @@ import type { AnnotationRecord } from '@/domain/annotations';
 export function useAnnotations(projectId: string) {
   const services = useServices();
   const [annotations, setAnnotations] = useState<AnnotationRecord[]>([]);
-  const [lastError, setLastError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     setAnnotations(await services.annotations.listAnnotations(projectId));
@@ -28,11 +27,7 @@ export function useAnnotations(projectId: string) {
         endOffset,
         note,
       });
-      if (!result.ok) {
-        setLastError(result.error.message);
-        return result;
-      }
-      setLastError(null);
+      if (!result.ok) return result;
       await refresh();
       return result;
     },
@@ -41,8 +36,11 @@ export function useAnnotations(projectId: string) {
 
   const remove = useCallback(
     async (annotationId: string) => {
-      await services.annotations.removeAnnotation(annotationId);
+      // issue #288：removeAnnotation 现返回 Result——失败不刷新（保留列表现状）并透给调用方
+      const result = await services.annotations.removeAnnotation(annotationId);
+      if (!result.ok) return result;
       await refresh();
+      return result;
     },
     [refresh, services],
   );
@@ -51,16 +49,12 @@ export function useAnnotations(projectId: string) {
     async (annotationId: string, note: string) => {
       // issue #252：返回值必须透给调用方——否则超长/落库失败时静默丢弃（与 #33 的 add 同源）
       const result = await services.annotations.setNote(annotationId, note);
-      if (!result.ok) {
-        setLastError(result.error.message);
-        return result;
-      }
-      setLastError(null);
+      if (!result.ok) return result;
       await refresh();
       return result;
     },
     [refresh, services],
   );
 
-  return { annotations, lastError, refresh, add, remove, setNote };
+  return { annotations, refresh, add, remove, setNote };
 }
