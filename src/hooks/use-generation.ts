@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '@/container';
-import { type Result } from '@/domain/result';
+import { err, errorMessage, type Result } from '@/domain/result';
 import type { GenerationProgress } from '@/services/generation';
 
 export function useGeneration(projectId: string) {
@@ -66,6 +66,11 @@ export function useGeneration(projectId: string) {
         if (!result.ok) setError(result.error.message);
         else onOk?.(result.value);
         return result;
+      } catch (error) {
+        // issue #292：服务抛错时错误状态必须可见，不能只靠 finally 复位 busy
+        const message = errorMessage(error);
+        setError(message);
+        return err('unknown', message);
       } finally {
         setBusy(false);
       }
@@ -123,6 +128,11 @@ export function useGeneration(projectId: string) {
           return shared;
         }
         return result;
+      } catch (error) {
+        // issue #292：同 runGuarded——导出/分享抛错也要落错误态
+        const message = errorMessage(error);
+        setError(message);
+        return err('unknown', message);
       } finally {
         setBusy(false);
       }

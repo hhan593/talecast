@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { useServices } from '@/container';
 import type { AssistantScope } from '@/domain/assistant';
+import { err, errorMessage } from '@/domain/result';
 import type { AssistantMessageView } from '@/services/assistant';
 
 export function useAssistant(projectId: string) {
@@ -60,6 +61,11 @@ export function useAssistant(projectId: string) {
         }
         await reloadLatest();
         return result;
+      } catch (error) {
+        // issue #292：发送/落库抛错时错误条必须更新，不能只靠 finally 清流式态
+        const message = errorMessage(error);
+        setError(message);
+        return err('unknown', message);
       } finally {
         setStreaming(false);
         setStreamText('');
