@@ -35,6 +35,7 @@ import { useServices } from '@/container';
 import { useI18n } from '@/hooks/use-i18n';
 import { splitPreviewSlice } from '@/domain/split';
 import { selectionStaleForChapter } from '@/domain/annotations';
+import { createReadingSessionTracker, type ReadingSessionTracker } from '@/domain/reading-session';
 import { type Paragraph } from '@/domain/source';
 import type { Chapter } from '@/domain/types';
 
@@ -175,16 +176,19 @@ export default function ProjectWorkbenchScreen() {
   } | null>(null);
 
   // 阅读会话统计（v0.10.0）：进入阅读计时，离开/切视图结算时长与字数
-  const readerSessionRef = useRef<{ at: number; startOffset: number } | null>(null);
+  // issue #244：字数改用按章累加的 tracker——切章时结算本章净前进量，不再拿两次全书偏移相减
+  const readerSessionRef = useRef<{ at: number; chars: ReadingSessionTracker } | null>(null);
   const lastKnownOffsetRef = useRef(0);
   useEffect(() => {
     if (view === 'reader') {
-      readerSessionRef.current = { at: Date.now(), startOffset: lastKnownOffsetRef.current };
+      const chars = createReadingSessionTracker();
+      chars.start(lastKnownOffsetRef.current);
+      readerSessionRef.current = { at: Date.now(), chars };
       return () => {
         const session = readerSessionRef.current;
         if (!session) return;
         const durationMs = Date.now() - session.at;
-        const charsRead = Math.max(0, lastKnownOffsetRef.current - session.startOffset);
+        const charsRead = session.chars.finish();
         readerSessionRef.current = null;
         void services.stats.recordSession(durationMs, charsRead);
       };
@@ -251,6 +255,8 @@ export default function ProjectWorkbenchScreen() {
       // 划线/笔记会把旧章偏移套到新章 offsetMap 上、复制会从新章切片
       setLongPressRange(null);
       // 阅读统计基点随切章重置（issue #32）：否则 charsRead = 跨章全书偏移差，字数统计虚高
+      // issue #244：切章时先结算旧章净前进量（tracker.switchChapter），再以新章起点为基点
+      readerSessionRef.current?.chars.switchChapter(displayOffset);
       lastKnownOffsetRef.current = displayOffset;
       setCurrentOffset(displayOffset);
       latestPositionRef.current = {
@@ -566,6 +572,8 @@ export default function ProjectWorkbenchScreen() {
     (charOffset: number) => {
       if (!current) return;
       lastKnownOffsetRef.current = charOffset;
+      // issue #244：同章阅读位置推进，交给统计 tracker 累计（切章时由 openChapter 结算）
+      readerSessionRef.current?.chars.update(charOffset);
       setCurrentOffset(charOffset);
       saveReadingPosition(current.chapter.id, charOffset);
     },
