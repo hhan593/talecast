@@ -225,7 +225,7 @@ describe('SQLite 适配器（issue #80：真实 SQL 测试）', () => {
         `INSERT INTO annotations (id, project_id, chapter_id, start_offset, end_offset, kind, note, created_at, updated_at)
          VALUES ('a1', 'p1', 'ch-1', 10, 20, 'underline', '笔记', 1, 1)`,
       );
-      for (const key of ['audio-done:p1', 'cover:p1', 'speaker-attribution:p1:ch-1']) {
+      for (const key of ['audio-done:p1', 'cover:p1', 'dialogue-voices:p1', 'speaker-attribution:p1:ch-1']) {
         db.runSync('INSERT INTO settings (key, value) VALUES (?, ?)', key, '{}');
       }
 
@@ -235,7 +235,7 @@ describe('SQLite 适配器（issue #80：真实 SQL 测试）', () => {
         db.getFirstSync<{ n: number }>(sql, ...params)?.n;
       expect(count('SELECT COUNT(*) AS n FROM bookmarks WHERE project_id = ?', 'p1')).toBe(0);
       expect(count('SELECT COUNT(*) AS n FROM annotations WHERE project_id = ?', 'p1')).toBe(0);
-      expect(count("SELECT COUNT(*) AS n FROM settings WHERE key LIKE 'audio-done:p1' OR key LIKE 'cover:p1' OR key LIKE 'speaker-attribution:p1:%'")).toBe(0);
+      expect(count("SELECT COUNT(*) AS n FROM settings WHERE key LIKE 'audio-done:p1' OR key LIKE 'cover:p1' OR key LIKE 'dialogue-voices:p1' OR key LIKE 'speaker-attribution:p1:%'")).toBe(0);
       expect(count('SELECT COUNT(*) AS n FROM projects')).toBe(0);
     });
   });
