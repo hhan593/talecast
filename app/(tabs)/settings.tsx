@@ -16,6 +16,7 @@ import {
 import { useServices } from '@/container';
 
 import { inlineColor } from '@/domain/palette';
+import { errorMessage } from '@/domain/result';
 import Constants from 'expo-constants';
 
 import { useI18n } from '@/hooks/use-i18n';
@@ -82,23 +83,31 @@ export default function SettingsScreen() {
   const [crashEntries, setCrashEntries] = useState<{ at: number; source: string; message: string }[] | null>(null);
   const [hasLlmKey, setHasLlmKey] = useState(false);
   const [dataNotice, setDataNotice] = useState<string | null>(null);
+  // issue #308：设置页读取/写入失败统一提示（此前泄漏未处理拒绝且无回滚）
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [usage, setUsage] = useState<{ ttsOk: number; ttsFailed: number; llmOk: number; llmFailed: number } | null>(null);
 
   const reload = useCallback(async () => {
-    const config = await services.settings.getLlmConfig();
-    setHasLlmKey(config.hasApiKey);
-    setUsage(await services.settings.getUsage());
-    setStats(await services.stats.getStats());
-    setVolumeKeyTurn((await services.settings.getSetting('volume-key-turn')) === 'on');
-    setImmersive((await services.settings.getSetting('reader-immersive')) !== 'off');
-    setPageSound((await services.settings.getSetting('reader-page-sound')) === 'on');
-    setWordKaraoke((await services.settings.getSetting('word-karaoke')) === 'on');
-    setAllowRotation((await services.settings.getSetting('reader-allow-rotation')) === 'on');
-    setAutoNext((await services.settings.getSetting('auto-next-chapter')) !== 'off');
-    setAutoPregen((await services.settings.getSetting('auto-pregen-next')) !== 'off');
-    const lang = await services.settings.getSetting('app-language');
-    setAppLanguage(lang === 'zh' || lang === 'en' ? lang : 'system');
-    void services.crashLog.recent().then(setCrashEntries);
+    try {
+      const config = await services.settings.getLlmConfig();
+      setHasLlmKey(config.hasApiKey);
+      setUsage(await services.settings.getUsage());
+      setStats(await services.stats.getStats());
+      setVolumeKeyTurn((await services.settings.getSetting('volume-key-turn')) === 'on');
+      setImmersive((await services.settings.getSetting('reader-immersive')) !== 'off');
+      setPageSound((await services.settings.getSetting('reader-page-sound')) === 'on');
+      setWordKaraoke((await services.settings.getSetting('word-karaoke')) === 'on');
+      setAllowRotation((await services.settings.getSetting('reader-allow-rotation')) === 'on');
+      setAutoNext((await services.settings.getSetting('auto-next-chapter')) !== 'off');
+      setAutoPregen((await services.settings.getSetting('auto-pregen-next')) !== 'off');
+      const lang = await services.settings.getSetting('app-language');
+      setAppLanguage(lang === 'zh' || lang === 'en' ? lang : 'system');
+      void services.crashLog.recent().then(setCrashEntries).catch(() => undefined);
+      setLoadError(null);
+    } catch (error) {
+      // issue #308：读取失败提示可见，不让后续项停更、拒绝从 void reload() 泄漏
+      setLoadError(errorMessage(error));
+    }
   }, [services, setCrashEntries]);
 
   // issue #234：Tabs 设了 detachInactiveScreens:false，设置页不会卸载/重挂。
@@ -132,7 +141,11 @@ export default function SettingsScreen() {
     const toggle = () => {
       const next = !value;
       setter(next);
-      void services.settings.setSetting(key, next ? 'on' : 'off');
+      // issue #308：写入失败回滚 UI 并提示，不能乐观切换后静默丢弃
+      void services.settings.setSetting(key, next ? 'on' : 'off').catch((error: unknown) => {
+        setter(!next);
+        setLoadError(errorMessage(error));
+      });
     };
     return (
       <Pressable
@@ -200,6 +213,12 @@ export default function SettingsScreen() {
         </View>
       </View>
 
+      {loadError ? (
+        <Text className="mb-3 rounded-lg bg-danger-soft p-3 text-xs text-danger dark:bg-danger-nightsoft dark:text-danger-night">
+          {loadError}
+        </Text>
+      ) : null}
+
       {/* 统计双卡（提前到页首） */}
       <View className="flex-row gap-2">
         <View className="flex-1 rounded-xl border border-line bg-card px-3 py-2.5 dark:border-line-night dark:bg-card-night">
@@ -239,8 +258,10 @@ export default function SettingsScreen() {
                   appLanguage === lang ? 'bg-accent' : 'bg-raised dark:bg-raised-night'
                 }`}
                 onPress={() => {
-                  setAppLanguage(lang);
-                  void changeLanguage(lang);
+                  // issue #308：成功才更新选中态，失败提示（此前乐观切换 + void 丢弃）
+                  void changeLanguage(lang)
+                    .then(() => setAppLanguage(lang))
+                    .catch((error: unknown) => setLoadError(errorMessage(error)));
                 }}
               >
                 <Text className={`text-xs ${appLanguage === lang ? 'font-semibold text-white' : 'text-ink dark:text-ink-night'}`}>
