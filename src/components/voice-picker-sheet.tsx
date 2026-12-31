@@ -54,6 +54,11 @@ export function VoicePickerSheet(props: {
   const colorScheme = useColorScheme();
   const accentColor = inlineColor('accent', colorScheme);
   const [query, setQuery] = useState('');
+  // issue #300：页面常挂载、靠 visible 显隐——关闭时清空搜索词，否则残留到下一次打开
+  const close = () => {
+    setQuery('');
+    props.onClose();
+  };
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (q.length === 0) return props.voices;
@@ -63,13 +68,13 @@ export function VoicePickerSheet(props: {
   }, [props.voices, query]);
 
   return (
-    <Modal visible={props.visible} transparent animationType="slide" onRequestClose={props.onClose}>
-      <Pressable className="flex-1 justify-end bg-black/50" onPress={props.onClose}>
+    <Modal visible={props.visible} transparent animationType="slide" onRequestClose={close}>
+      <Pressable className="flex-1 justify-end bg-black/50" onPress={close}>
         <Pressable className="max-h-[80%] rounded-t-2xl bg-card dark:bg-card-night" onPress={() => undefined}>
           <View className="border-b border-line px-4 pb-3 pt-4 dark:border-line-night">
             <View className="flex-row items-center justify-between">
               <Text className="text-base font-semibold text-ink dark:text-ink-night">{props.title}</Text>
-              <Pressable onPress={props.onClose}>
+              <Pressable onPress={close}>
                 <Text className="text-sm text-muted dark:text-muted-night">{t('voices.close')}</Text>
               </Pressable>
             </View>
@@ -106,7 +111,7 @@ export function VoicePickerSheet(props: {
                     className="flex-1 flex-row items-center gap-2 py-1.5"
                     onPress={() => {
                       props.onSelect(item);
-                      props.onClose();
+                      close();
                     }}
                   >
                     {selected ? (
