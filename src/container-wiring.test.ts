@@ -96,4 +96,17 @@ describe('组合根与 UI 接线守卫（B8）', () => {
     expect(hook).toContain('const result = await services.annotations.setNote(');
     expect(hook).toMatch(/return result;/);
   });
+
+  it('写操作失败不可被 refresh 擦掉错误（issue #254）', async () => {
+    // refresh 成功路径会 setError(null)：失败分支必须先 return，不能继续 await refresh()
+    for (const path of ['src/hooks/use-characters.ts', 'src/hooks/use-projects.ts']) {
+      const source = await readSource(path);
+      const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+      const blocks = [...code.matchAll(/if \(!result\.ok\) \{([\s\S]*?)\n\s*\}/g)];
+      expect(blocks.length).toBeGreaterThan(0);
+      for (const [, body] of blocks) {
+        expect(body, `${path} 的 if (!result.ok) 分支缺少 return：${body}`).toMatch(/\breturn\b/);
+      }
+    }
+  });
 });
