@@ -101,28 +101,71 @@ export interface StyledSlice {
   highlighted: boolean;
 }
 
+/** 选区叠加渲染切片（issue #246）：selected 优先级高于 highlighted */
+export interface StyledSelectionSlice extends StyledSlice {
+  selected: boolean;
+}
+
 export function sliceStyledText(text: string, ranges: { start: number; end: number }[]): StyledSlice[] {
-  if (ranges.length === 0 || text.length === 0) return [{ text, highlighted: false }];
-  const sorted = [...ranges].sort((a, b) => a.start - b.start);
+  return sliceStyledTextWithSelection(text, ranges, null).map(({ text: sliceText, highlighted }) => ({
+    text: sliceText,
+    highlighted,
+  }));
+}
+
+/**
+ * 选区叠加切片（issue #246）：把普通/划线高亮区间与长按选区一起切开，
+ * 重叠处选区优先（selected=true 时不再标 highlighted），相邻同类片段合并。
+ * 入参区间均为文本内相对偏移半开区间，越界自动裁剪。
+ */
+export function sliceStyledTextWithSelection(
+  text: string,
+  ranges: { start: number; end: number }[],
+  selection: { start: number; end: number } | null,
+): StyledSelectionSlice[] {
+  const clampRange = (range: { start: number; end: number }) => ({
+    start: Math.max(0, range.start),
+    end: Math.min(text.length, range.end),
+  });
   const merged: { start: number; end: number }[] = [];
-  for (const range of sorted) {
-    const start = Math.max(0, range.start);
-    const end = Math.min(text.length, range.end);
+  for (const raw of [...ranges].sort((a, b) => a.start - b.start)) {
+    const { start, end } = clampRange(raw);
     if (end <= start) continue;
     const last = merged[merged.length - 1];
     if (last && start <= last.end) last.end = Math.max(last.end, end);
     else merged.push({ start, end });
   }
-  if (merged.length === 0) return [{ text, highlighted: false }];
-  const slices: StyledSlice[] = [];
-  let cursor = 0;
+  const sel = selection ? clampRange(selection) : null;
+  const selectionRange = sel && sel.end > sel.start ? sel : null;
+
+  const boundaries = new Set<number>([0, text.length]);
   for (const range of merged) {
-    if (range.start > cursor) slices.push({ text: text.slice(cursor, range.start), highlighted: false });
-    slices.push({ text: text.slice(range.start, range.end), highlighted: true });
-    cursor = range.end;
+    boundaries.add(range.start);
+    boundaries.add(range.end);
   }
-  if (cursor < text.length) slices.push({ text: text.slice(cursor), highlighted: false });
-  return slices;
+  if (selectionRange) {
+    boundaries.add(selectionRange.start);
+    boundaries.add(selectionRange.end);
+  }
+  const points = [...boundaries].filter((point) => point >= 0 && point <= text.length).sort((a, b) => a - b);
+
+  const slices: StyledSelectionSlice[] = [];
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const start = points[i];
+    const end = points[i + 1];
+    if (end <= start) continue;
+    const medium = merged.some((range) => range.start <= start && range.end >= end);
+    const selected = selectionRange !== null && selectionRange.start <= start && selectionRange.end >= end;
+    const highlighted = !selected && medium;
+    const sliceText = text.slice(start, end);
+    const last = slices[slices.length - 1];
+    if (last && last.selected === selected && last.highlighted === highlighted) {
+      last.text += sliceText;
+    } else {
+      slices.push({ text: sliceText, highlighted, selected });
+    }
+  }
+  return slices.length > 0 ? slices : [{ text, highlighted: false, selected: false }];
 }
 
 /**

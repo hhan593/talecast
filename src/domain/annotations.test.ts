@@ -7,6 +7,7 @@ import {
   renderAnnotationsMarkdown,
   selectionStaleForChapter,
   sliceStyledText,
+  sliceStyledTextWithSelection,
 } from './annotations';
 
 describe('v0.12.0 划线与笔记（domain）', () => {
@@ -69,6 +70,60 @@ describe('v0.12.0 划线与笔记（domain）', () => {
     // 越界裁剪
     expect(sliceStyledText(text, [{ start: -5, end: 100 }])).toEqual([
       { text, highlighted: true },
+    ]);
+  });
+});
+
+describe('sliceStyledTextWithSelection（issue #246）', () => {
+  const text = '一二三四五六七';
+
+  it('无选区时与 sliceStyledText 结果一致', () => {
+    const ranges = [{ start: 1, end: 3 }, { start: 4, end: 6 }];
+    expect(sliceStyledTextWithSelection(text, ranges, null)).toEqual([
+      { text: '一', highlighted: false, selected: false },
+      { text: '二三', highlighted: true, selected: false },
+      { text: '四', highlighted: false, selected: false },
+      { text: '五六', highlighted: true, selected: false },
+      { text: '七', highlighted: false, selected: false },
+    ]);
+  });
+
+  it('选区独立出现时切出 selected 片段', () => {
+    expect(sliceStyledTextWithSelection(text, [], { start: 2, end: 5 })).toEqual([
+      { text: '一二', highlighted: false, selected: false },
+      { text: '三四五', highlighted: false, selected: true },
+      { text: '六七', highlighted: false, selected: false },
+    ]);
+  });
+
+  it('选区与高亮重叠时选区优先：重叠段不再标 highlighted', () => {
+    expect(sliceStyledTextWithSelection(text, [{ start: 1, end: 5 }], { start: 3, end: 7 })).toEqual([
+      { text: '一', highlighted: false, selected: false },
+      { text: '二三', highlighted: true, selected: false },
+      { text: '四五六七', highlighted: false, selected: true },
+    ]);
+  });
+
+  it('选区完全落在高亮内部：高亮被切成两段', () => {
+    expect(sliceStyledTextWithSelection(text, [{ start: 1, end: 6 }], { start: 3, end: 4 })).toEqual([
+      { text: '一', highlighted: false, selected: false },
+      { text: '二三', highlighted: true, selected: false },
+      { text: '四', highlighted: false, selected: true },
+      { text: '五六', highlighted: true, selected: false },
+      { text: '七', highlighted: false, selected: false },
+    ]);
+  });
+
+  it('越界裁剪、空选区或零长选区视为无选区', () => {
+    expect(sliceStyledTextWithSelection(text, [], { start: -5, end: 100 })).toEqual([
+      { text, highlighted: false, selected: true },
+    ]);
+    expect(sliceStyledTextWithSelection(text, [], { start: 3, end: 3 })).toEqual([
+      { text, highlighted: false, selected: false },
+    ]);
+    // 选区完全在文本之外：不产生选中片段
+    expect(sliceStyledTextWithSelection(text, [], { start: 20, end: 30 })).toEqual([
+      { text, highlighted: false, selected: false },
     ]);
   });
 });
