@@ -66,47 +66,53 @@ export function useReaderPreferences(
   useEffect(() => {
     if (hydrated.current) return;
     hydrated.current = true;
-    void services.reading.restoreReaderPrefs(projectId).then((prefs) => {
-      setReaderModeState(prefs.mode);
-      setReaderFontSizeState(prefs.fontSize);
-    });
-    void services.settings.getSetting('reader-line-spacing').then((v) => {
+    // issue #314：单项设置读失败按「未设置」处理（走默认值分支），不让无 catch 的 then 链泄漏未处理拒绝
+    const readSetting = (key: string) => services.settings.getSetting(key).catch(() => null);
+    void services.reading
+      .restoreReaderPrefs(projectId)
+      .then((prefs) => {
+        setReaderModeState(prefs.mode);
+        setReaderFontSizeState(prefs.fontSize);
+      })
+      .catch(() => undefined);
+    void readSetting('reader-line-spacing').then((v) => {
       if (v === 'compact' || v === 'standard' || v === 'relaxed') setReaderLineSpacingState(v);
     });
-    void services.settings.getSetting('reader-margin').then((v) => {
+    void readSetting('reader-margin').then((v) => {
       if (v === 'narrow' || v === 'standard' || v === 'wide') setReaderMarginState(v);
     });
-    void services.settings.getSetting('reader-paragraph-spacing').then((v) => {
+    void readSetting('reader-paragraph-spacing').then((v) => {
       if (v === 'compact' || v === 'standard' || v === 'relaxed') setReaderParagraphSpacingState(v);
     });
-    void services.settings.getSetting('reader-indent').then((v) => setReaderIndentState(v !== 'off'));
-    void services.settings.getSetting('reader-align').then((v) => setReaderJustifyState(v !== 'off'));
-    void services.settings.getSetting(`dialogue-voices:${projectId}`).then((v) => setDialogueVoicesState(v !== 'off'));
-    void services.settings.getSetting('reader-font-family').then((v) => {
+    void readSetting('reader-indent').then((v) => setReaderIndentState(v !== 'off'));
+    void readSetting('reader-align').then((v) => setReaderJustifyState(v !== 'off'));
+    void readSetting(`dialogue-voices:${projectId}`).then((v) => setDialogueVoicesState(v !== 'off'));
+    void readSetting('reader-font-family').then((v) => {
       if (v === 'serif' || v === 'sans' || v === 'system') setReaderFontFamilyState(v);
     });
-    void services.settings.getSetting('reader-immersive').then((v) => setImmersiveState(v !== 'off'));
-    void services.settings.getSetting('volume-key-turn').then((v) => setVolumeKeyTurnState(v === 'on'));
-    void services.settings.getSetting('reader-page-sound').then((v) => setPageSoundState(v === 'on'));
-    void services.settings.getSetting('word-karaoke').then((v) => setWordKaraokeState(v === 'on'));
-    void services.settings.getSetting('reader-allow-rotation').then((v) => setAllowRotationState(v === 'on'));
-    void services.settings.getSetting('reader-theme').then((v) => {
+    void readSetting('reader-immersive').then((v) => setImmersiveState(v !== 'off'));
+    void readSetting('volume-key-turn').then((v) => setVolumeKeyTurnState(v === 'on'));
+    void readSetting('reader-page-sound').then((v) => setPageSoundState(v === 'on'));
+    void readSetting('word-karaoke').then((v) => setWordKaraokeState(v === 'on'));
+    void readSetting('reader-allow-rotation').then((v) => setAllowRotationState(v === 'on'));
+    void readSetting('reader-theme').then((v) => {
       if (v === 'paper' || v === 'green' || v === 'white' || v === 'night') setReaderThemeState(v);
     });
-    void services.settings.getPageTurnStyle().then(setPageTurnStyleState);
-    void services.settings.getSetting('reader-brightness').then((v) => {
+    void services.settings.getPageTurnStyle().then(setPageTurnStyleState).catch(() => undefined);
+    void readSetting('reader-brightness').then((v) => {
       const parsed = v === null ? NaN : Number.parseFloat(v);
       if (Number.isFinite(parsed)) setReaderBrightnessState(Math.min(1, Math.max(0.35, parsed)));
     });
-    void services.settings.getSetting('reader-eye-care').then((v) => setReaderEyeCareState(v === 'on'));
-    void services.settings.getSetting('reader-auto-scroll').then((v) => {
+    void readSetting('reader-eye-care').then((v) => setReaderEyeCareState(v === 'on'));
+    void readSetting('reader-auto-scroll').then((v) => {
       if (v === 'off' || v === 'slow' || v === 'standard' || v === 'fast') setAutoScrollSpeedState(v);
     });
   }, [projectId, services]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      void services.settings.setSetting('reader-brightness', readerBrightness.toFixed(2));
+      // issue #314：偏好写入失败静默退化（不阻断阅读），也不泄漏未处理拒绝
+      void services.settings.setSetting('reader-brightness', readerBrightness.toFixed(2)).catch(() => undefined);
     }, 500);
     return () => clearTimeout(timer);
   }, [readerBrightness, services]);
@@ -114,10 +120,11 @@ export function useReaderPreferences(
   useEffect(() => {
     if (view !== 'reader') return;
     const orientation = services.screenOrientation;
-    if (allowRotation) void orientation.allowAll();
-    else void orientation.lockPortrait();
+    // issue #314：方向锁失败（平台不支持/被占用）静默忽略
+    if (allowRotation) void orientation.allowAll().catch(() => undefined);
+    else void orientation.lockPortrait().catch(() => undefined);
     return () => {
-      void orientation.lockPortrait();
+      void orientation.lockPortrait().catch(() => undefined);
     };
   }, [view, allowRotation, services]);
 
@@ -127,7 +134,7 @@ export function useReaderPreferences(
     setAutoScrollSpeedState((prev) => {
       const next = cycle[(cycle.indexOf(prev) + 1) % cycle.length];
       // 自动滚屏档位持久化（issue #204）：此前每次进书都回到 off
-      void services.settings.setSetting('reader-auto-scroll', next);
+      void services.settings.setSetting('reader-auto-scroll', next).catch(() => undefined);
       return next;
     });
   }, [services]);
@@ -150,9 +157,11 @@ export function useReaderPreferences(
       return;
     }
     let cancelled = false;
-    void VolumeManager.getVolume().then((v) => {
-      if (!cancelled) volumeRef.current = v.volume;
-    });
+    void VolumeManager.getVolume()
+      .then((v) => {
+        if (!cancelled) volumeRef.current = v.volume;
+      })
+      .catch(() => undefined);
     const listener = VolumeManager.addVolumeListener((result) => {
       const last = volumeRef.current;
       const volume = result.volume;
@@ -161,7 +170,7 @@ export function useReaderPreferences(
         return;
       }
       volumeRef.current = volume;
-      void VolumeManager.setVolume(last, { showUI: false });
+      void VolumeManager.setVolume(last, { showUI: false }).catch(() => undefined);
       setVolumeEvent((prev) => ({
         seq: (prev?.seq ?? 0) + 1,
         direction: volume > last ? 'up' : 'down',
@@ -176,66 +185,66 @@ export function useReaderPreferences(
   const selectFontSize = useCallback(
     (key: FontSize) => {
       setReaderFontSizeState(key);
-      void services.reading.saveReaderPrefs(projectId, readerMode, key);
+      void services.reading.saveReaderPrefs(projectId, readerMode, key).catch(() => undefined);
     },
     [projectId, readerMode, services],
   );
   const toggleReaderMode = useCallback(() => {
     const next = readerMode === 'paged' ? 'scroll' : 'paged';
     setReaderModeState(next);
-    void services.reading.saveReaderPrefs(projectId, next, readerFontSize);
+    void services.reading.saveReaderPrefs(projectId, next, readerFontSize).catch(() => undefined);
   }, [projectId, readerFontSize, readerMode, services]);
   const selectLineSpacing = useCallback((key: Spacing) => {
     setReaderLineSpacingState(key);
-    void services.settings.setSetting('reader-line-spacing', key);
+    void services.settings.setSetting('reader-line-spacing', key).catch(() => undefined);
   }, [services]);
   const selectParagraphSpacing = useCallback((key: Spacing) => {
     setReaderParagraphSpacingState(key);
-    void services.settings.setSetting('reader-paragraph-spacing', key);
+    void services.settings.setSetting('reader-paragraph-spacing', key).catch(() => undefined);
   }, [services]);
   const toggleIndent = useCallback(() => {
     setReaderIndentState((prev) => {
-      void services.settings.setSetting('reader-indent', prev ? 'off' : 'on');
+      void services.settings.setSetting('reader-indent', prev ? 'off' : 'on').catch(() => undefined);
       return !prev;
     });
   }, [services]);
   const toggleJustify = useCallback(() => {
     setReaderJustifyState((prev) => {
-      void services.settings.setSetting('reader-align', prev ? 'off' : 'on');
+      void services.settings.setSetting('reader-align', prev ? 'off' : 'on').catch(() => undefined);
       return !prev;
     });
   }, [services]);
   const selectMargin = useCallback((key: Margin) => {
     setReaderMarginState(key);
-    void services.settings.setSetting('reader-margin', key);
+    void services.settings.setSetting('reader-margin', key).catch(() => undefined);
   }, [services]);
   const selectTheme = useCallback((key: Theme) => {
     setReaderThemeState(key);
-    void services.settings.setSetting('reader-theme', key);
+    void services.settings.setSetting('reader-theme', key).catch(() => undefined);
   }, [services]);
   const changeBrightness = useCallback((value: number) => {
     setReaderBrightnessState(Math.min(1, Math.max(0.35, value)));
   }, []);
   const toggleEyeCare = useCallback(() => {
     setReaderEyeCareState((prev) => {
-      void services.settings.setSetting('reader-eye-care', prev ? 'off' : 'on');
+      void services.settings.setSetting('reader-eye-care', prev ? 'off' : 'on').catch(() => undefined);
       return !prev;
     });
   }, [services]);
   const selectPageTurnStyle = useCallback(
     (style: PageTurnStyle) => {
       setPageTurnStyleState(style);
-      void services.settings.setPageTurnStyle(style);
+      void services.settings.setPageTurnStyle(style).catch(() => undefined);
     },
     [services],
   );
   const selectFontFamily = useCallback((key: FontFamily) => {
     setReaderFontFamilyState(key);
-    void services.settings.setSetting('reader-font-family', key);
+    void services.settings.setSetting('reader-font-family', key).catch(() => undefined);
   }, [services]);
   const toggleDialogueVoices = useCallback(() => {
     setDialogueVoicesState((prev) => {
-      void services.settings.setSetting(`dialogue-voices:${projectId}`, prev ? 'off' : 'on');
+      void services.settings.setSetting(`dialogue-voices:${projectId}`, prev ? 'off' : 'on').catch(() => undefined);
       return !prev;
     });
   }, [projectId, services]);
