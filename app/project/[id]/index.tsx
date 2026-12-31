@@ -1086,8 +1086,8 @@ export default function ProjectWorkbenchScreen() {
                 <Text className="text-[10px] text-muted dark:text-muted-night">{t('workbench.pregenRunning')}</Text>
               ) : doneThis ? (
                 <View className="flex-row items-center gap-1">
-                  <View className="h-1.5 w-1.5 rounded-full bg-ok" />
-                  <Text className="text-[10px] text-ok">{t('workbench.audioDone')}</Text>
+                  <View className="h-1.5 w-1.5 rounded-full bg-ok dark:bg-ok-night" />
+                  <Text className="text-[10px] text-ok dark:text-ok-night">{t('workbench.audioDone')}</Text>
                 </View>
               ) : null}
               <Pressable
@@ -1147,7 +1147,7 @@ export default function ProjectWorkbenchScreen() {
                 <Text className="text-sm text-ink dark:text-ink-night" numberOfLines={3}>
                   {item.excerpt}
                 </Text>
-                <Text className="mt-1 text-xs text-faint">
+                <Text className="mt-1 text-xs text-faint dark:text-faint-night">
                   {new Date(item.createdAt).toLocaleString()}
                 </Text>
               </Pressable>
@@ -1205,7 +1205,7 @@ export default function ProjectWorkbenchScreen() {
                       {t('workbench.noteLine', { text: item.note })}
                     </Text>
                   ) : (
-                    <Text className="mt-1 text-xs text-faint" numberOfLines={2}>
+                    <Text className="mt-1 text-xs text-faint dark:text-faint-night" numberOfLines={2}>
                       {t('workbench.underlineLine', { count: item.endOffset - item.startOffset })}
                     </Text>
                   )}
@@ -1218,14 +1218,14 @@ export default function ProjectWorkbenchScreen() {
                         void openChapter(item.chapterId, item.startOffset);
                       }}
                     >
-                      <Text className="text-xs text-muted dark:text-ink-night">{t('workbench.jump')}</Text>
+                      <Text className="text-xs text-muted dark:text-muted-night">{t('workbench.jump')}</Text>
                     </Pressable>
                     <Pressable
                       accessibilityRole="button"
                       className="rounded-md bg-raised px-2 py-1 dark:bg-card-night"
                       onPress={() => setDialog({ kind: 'edit-note', title: t('workbench.editNoteTitle'), annotationId: item.id, initial: item.note })}
                     >
-                      <Text className="text-xs text-muted dark:text-ink-night">{item.note.length > 0 ? t('workbench.editNote') : t('workbench.writeNote')}</Text>
+                      <Text className="text-xs text-muted dark:text-muted-night">{item.note.length > 0 ? t('workbench.editNote') : t('workbench.writeNote')}</Text>
                     </Pressable>
                     <Pressable
                       accessibilityRole="button"

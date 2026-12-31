@@ -51,7 +51,7 @@ export default function CharacterDetailScreen() {
   if (!character) {
     return (
       <View className="flex-1 items-center justify-center gap-3 bg-paper dark:bg-paper-night">
-        <Text className="text-sm text-muted dark:text-ink-night">{t('characters.missing')}</Text>
+        <Text className="text-sm text-muted dark:text-muted-night">{t('characters.missing')}</Text>
         <Pressable className="rounded-lg bg-accent px-4 py-2" onPress={() => router.back()}>
           <Text className="font-semibold text-white">{t('common.back')}</Text>
         </Pressable>
@@ -74,7 +74,7 @@ export default function CharacterDetailScreen() {
             {character.name}
             {character.confirmed ? ' ✓' : ''}
           </Text>
-          <Text className="text-xs text-faint">
+          <Text className="text-xs text-faint dark:text-faint-night">
             {character.confirmed ? t('characters.confirmedProtected') : t('characters.unconfirmedCandidate')}
           </Text>
         </View>
@@ -119,7 +119,7 @@ export default function CharacterDetailScreen() {
             <Text className="font-semibold text-white">{t('characters.confirmThis')}</Text>
           </Pressable>
         )}
-        <Text className="mt-2 text-xs text-faint">
+        <Text className="mt-2 text-xs text-faint dark:text-faint-night">
           {t('characters.revisionHint')}
         </Text>
       </View>

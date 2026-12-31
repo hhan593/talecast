@@ -70,7 +70,7 @@ export function VoicePickerSheet(props: {
             <View className="flex-row items-center justify-between">
               <Text className="text-base font-semibold text-ink dark:text-ink-night">{props.title}</Text>
               <Pressable onPress={props.onClose}>
-                <Text className="text-sm text-muted">{t('voices.close')}</Text>
+                <Text className="text-sm text-muted dark:text-muted-night">{t('voices.close')}</Text>
               </Pressable>
             </View>
             <TextInput
@@ -81,7 +81,7 @@ export function VoicePickerSheet(props: {
             />
             {props.onRefresh ? (
               <Pressable className="mt-2 self-start" disabled={props.refreshing} onPress={props.onRefresh}>
-                <Text className="text-xs text-accent">
+                <Text className="text-xs text-accent dark:text-accent-night">
                   {props.refreshing ? t('voices.refreshing') : t('voices.refresh')}
                 </Text>
               </Pressable>
@@ -114,7 +114,7 @@ export function VoicePickerSheet(props: {
                     ) : null}
                     <View className="flex-1">
                       <Text className="font-semibold text-ink dark:text-ink-night">{item.name}</Text>
-                      <Text className="mt-0.5 text-[10px] text-faint">{item.voiceId}</Text>
+                      <Text className="mt-0.5 text-[10px] text-faint dark:text-faint-night">{item.voiceId}</Text>
                       {item.description ? (
                         <Text className="mt-0.5 text-xs text-muted dark:text-muted-night" numberOfLines={1}>
                           {item.description}

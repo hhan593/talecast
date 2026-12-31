@@ -154,7 +154,7 @@ export function AssistantView(props: AssistantViewProps) {
                       setChaptersOpen(false);
                     }}
                   >
-                    <Text className={`mr-2 text-[10px] ${active ? 'text-accent dark:text-accent-night' : 'text-faint'}`}>
+                    <Text className={`mr-2 text-[10px] ${active ? 'text-accent dark:text-accent-night' : 'text-faint dark:text-faint-night'}`}>
                       {props.chapters.findIndex((c) => c.id === item.id) + 1}
                     </Text>
                     <Text
@@ -181,7 +181,7 @@ export function AssistantView(props: AssistantViewProps) {
         ListHeaderComponent={
           props.hasEarlier ? (
             <Pressable accessibilityRole="button" className="mb-2 self-center rounded-full bg-raised px-3 py-1 dark:bg-raised-night" onPress={props.onLoadEarlier}>
-              <Text className="text-xs text-accent">{t('assistant.loadEarlier')}</Text>
+              <Text className="text-xs text-accent dark:text-accent-night">{t('assistant.loadEarlier')}</Text>
             </Pressable>
           ) : undefined
         }
@@ -242,7 +242,7 @@ export function AssistantView(props: AssistantViewProps) {
       ) : null}
 
       {/* 发送范围紧贴输入框：发送前最后一眼确认 */}
-      <Text className="mb-1 px-4 text-[10px] text-faint" numberOfLines={1}>
+      <Text className="mb-1 px-4 text-[10px] text-faint dark:text-faint-night" numberOfLines={1}>
         {t('assistant.sendingNotice', { notice })}
       </Text>
       <View

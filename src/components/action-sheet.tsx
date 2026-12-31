@@ -79,7 +79,7 @@ export function ActionSheet(props: {
                   <Ionicons name={item.icon} size={18} color={item.destructive ? accentColor : iconColor} />
                 ) : null}
                 <Text
-                  className={`text-sm ${item.destructive ? 'text-danger' : 'text-ink dark:text-ink-night'} ${item.selected ? 'font-semibold' : ''}`}
+                  className={`text-sm ${item.destructive ? 'text-danger dark:text-danger-night' : 'text-ink dark:text-ink-night'} ${item.selected ? 'font-semibold' : ''}`}
                 >
                   {item.label}
                 </Text>

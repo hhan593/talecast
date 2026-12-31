@@ -14,11 +14,13 @@ module.exports = {
         raised: { DEFAULT: '#F1EADC', night: '#2A241C' },
         ink: { DEFAULT: '#2C2822', night: '#EAE3D5' },
         muted: { DEFAULT: '#8C8272', night: '#9C917E' },
-        faint: { DEFAULT: '#B3A992', night: '#6E675C' },
+        // issue #270：faint-night 由 #6E675C 提亮到 #8A8173（暗底 4.00–4.81；旧值仅 2.75–3.30）
+        faint: { DEFAULT: '#B3A992', night: '#8A8173' },
         line: { DEFAULT: '#E6DECE', night: '#332C22' },
         accent: { DEFAULT: '#B5442D', deep: '#8F3018', night: '#D4633F', soft: '#F3E2DB', nightsoft: '#3A2A20' },
         gold: { DEFAULT: '#A98B4F', night: '#C9A96A' },
-        ok: { DEFAULT: '#4A6B3F', soft: '#E7EFE4', nightsoft: '#25301F' },
+        // issue #270：补 ok-night（暗底 6.74–7.45；ok 原值仅 2.76–3.05）
+        ok: { DEFAULT: '#4A6B3F', night: '#86B072', soft: '#E7EFE4', nightsoft: '#25301F' },
         danger: { DEFAULT: '#B5442D', night: '#D4633F', soft: '#F6E3DC', nightsoft: '#3A2118' },
         playerbar: { DEFAULT: '#2C2822', night: '#1D1812' },
       },

@@ -55,7 +55,7 @@ export class ErrorBoundary extends Component<Props, State> {
         >
           <Text className="font-semibold text-white">{t('errorBoundary.retry')}</Text>
         </Pressable>
-        <Text className="text-center text-xs text-faint">
+        <Text className="text-center text-xs text-faint dark:text-faint-night">
           {t('errorBoundary.hint')}
         </Text>
       </View>

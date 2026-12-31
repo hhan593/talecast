@@ -217,4 +217,42 @@ describe('组合根与 UI 接线守卫（B8）', () => {
     expect(workbench).toMatch(/exportMarkdownAndShare\([\s\S]{0,160}?\.then\(toastOnFailure\)/);
     expect(workbench).not.toContain('services.shareTextFile(');
   });
+
+  it('语义色文本/状态点必须有 dark 孪生，夜读 token 对比度达标（issue #270）', async () => {
+    // 色表对齐：faint-night 提到 #8A8173、ok-night 新增 #86B072（旧值暗底仅 2.75–3.30）
+    const config = await readSource('tailwind.config.js');
+    expect(config).toMatch(/faint: \{ DEFAULT: '#B3A992', night: '#8A8173' \}/);
+    expect(config).toMatch(/ok: \{ DEFAULT: '#4A6B3F', night: '#86B072'/);
+    const { readdirSync, readFileSync, statSync } = await import('node:fs');
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const full = join(dir, name);
+        if (statSync(full).isDirectory()) walk(full);
+        else if (/\.tsx$/.test(name) && !name.endsWith('.test.tsx')) files.push(full);
+      }
+    };
+    walk(join(root, 'app'));
+    walk(join(root, 'src/components'));
+    const pattern = /className=(?:"([^"]*)"|\{`([^`]*)`\}|\{\s*"([^"]*)"\s*\})/g;
+    const tokens = ['text-faint', 'text-muted', 'text-accent', 'text-danger', 'text-ok', 'bg-ok'];
+    const offenders: string[] = [];
+    for (const file of files) {
+      if (file.endsWith('reader-view.tsx')) continue; // 阅读器走阅读主题 token（#238/#248 已有守卫）
+      const source = readFileSync(file, 'utf-8').replace(/\/\*[\s\S]*?\*\//g, '');
+      for (const match of source.matchAll(pattern)) {
+        const cls = match[1] ?? match[2] ?? match[3] ?? '';
+        for (const token of tokens) {
+          const present = new RegExp(`(?<![\\w-])${token}(?![\\w-])`).test(cls);
+          if (!present) continue;
+          const [family, key] = token.split('-');
+          const dark = `${family}-${key === 'ok' ? 'ok' : key}-night`;
+          if (!new RegExp(`dark:${dark}(?![\\w-])`).test(cls)) {
+            offenders.push(`${file.replace(root, '').replace(/\\\\/g, '/')} → ${token}`);
+          }
+        }
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
 });
