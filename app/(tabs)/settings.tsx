@@ -139,14 +139,18 @@ export default function SettingsScreen() {
           <Text className="text-sm text-ink dark:text-ink-night">{label}</Text>
           <Text className="mt-0.5 text-[11px] leading-4 text-muted dark:text-muted-night">{sub}</Text>
         </View>
-        <Switch
-          value={value}
-          onValueChange={() => undefined}
-          trackColor={{ false: colorScheme === 'dark' ? '#4A4238' : '#D3D1C7', true: '#B5442D' }}
-          thumbColor="#FFFFFF"
-          ios_backgroundColor={colorScheme === 'dark' ? '#4A4238' : '#D3D1C7'}
-          accessible={false}
-        />
+        {/* issue #230：Switch 仅作视觉展示，外层包 pointerEvents="none" 让触摸穿透到父 Pressable；
+            否则原生控件会吞掉开关本体上的触摸，空 onValueChange 导致点击无效 */}
+        <View pointerEvents="none">
+          <Switch
+            value={value}
+            onValueChange={() => undefined}
+            trackColor={{ false: colorScheme === 'dark' ? '#4A4238' : '#D3D1C7', true: '#B5442D' }}
+            thumbColor="#FFFFFF"
+            ios_backgroundColor={colorScheme === 'dark' ? '#4A4238' : '#D3D1C7'}
+            accessible={false}
+          />
+        </View>
       </Pressable>
     );
   };
