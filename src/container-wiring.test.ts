@@ -82,4 +82,18 @@ describe('组合根与 UI 接线守卫（B8）', () => {
     expect(code.match(forbidden) ?? []).toEqual([]);
     expect(code).not.toMatch(/\bdark:/);
   });
+
+  it('笔记保存两条入口都检查 Result：失败必须有反馈（issue #33 / #252）', async () => {
+    const workbench = await readSource('app/project/[id]/index.tsx');
+    const hook = await readSource('src/hooks/use-annotations.ts');
+    // 长按选区 → 笔记：失败走 Alert（#33）
+    expect(workbench).toMatch(/annotations\s*\.add\([^)]*\)\s*\.then\(\(result\) => \{[\s\S]*?noteSaveFailed/);
+    // 目录笔记页 → 编辑笔记：失败同样走 Alert，不能 void 丢弃（#252）
+    expect(workbench).not.toMatch(/void annotations\.setNote\([^)]*\)\s*;/);
+    expect(workbench).toMatch(/annotations\.setNote\([^)]*\)\.then\(\(result\) => \{[\s\S]*?noteSaveFailed/);
+    expect(workbench).toContain("t('workbench.noteSaveFailed')");
+    // hook 必须把 Result 透给调用方
+    expect(hook).toContain('const result = await services.annotations.setNote(');
+    expect(hook).toMatch(/return result;/);
+  });
 });

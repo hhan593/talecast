@@ -1353,7 +1353,10 @@ export default function ProjectWorkbenchScreen() {
                 else Alert.alert(t('workbench.noteSaveFailed'), result.error.message);
               });
           } else if (dialog.kind === 'edit-note') {
-            void annotations.setNote(dialog.annotationId, value);
+            // issue #252：与 note-annotation 同口径——失败给 Alert，不能静默关闭
+            void annotations.setNote(dialog.annotationId, value).then((result) => {
+              if (result && !result.ok) Alert.alert(t('workbench.noteSaveFailed'), result.error.message);
+            });
           } else if (dialog.kind === 'split') {
             const offset = Number.parseInt(value, 10);
             if (!Number.isFinite(offset)) library.setError(t('workbench.invalidSplit'));

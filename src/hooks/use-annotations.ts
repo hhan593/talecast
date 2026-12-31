@@ -49,8 +49,15 @@ export function useAnnotations(projectId: string) {
 
   const setNote = useCallback(
     async (annotationId: string, note: string) => {
-      await services.annotations.setNote(annotationId, note);
+      // issue #252：返回值必须透给调用方——否则超长/落库失败时静默丢弃（与 #33 的 add 同源）
+      const result = await services.annotations.setNote(annotationId, note);
+      if (!result.ok) {
+        setLastError(result.error.message);
+        return result;
+      }
+      setLastError(null);
       await refresh();
+      return result;
     },
     [refresh, services],
   );
