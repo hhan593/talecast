@@ -534,4 +534,13 @@ describe('组合根与 UI 接线守卫（B8）', () => {
     const hook = await readSource('src/hooks/use-proposal.ts');
     expect(hook).toMatch(/const reload = useCallback\(async \(\) => \{\s*try \{[\s\S]{0,420}?\} catch \(error\) \{[\s\S]{0,160}?setError\(errorMessage\(error\)\);/);
   });
+
+  it('useProject 读取失败不得误报为书籍不存在（issue #312）', async () => {
+    const hook = await readSource('src/hooks/use-project.ts');
+    expect(hook).toMatch(/catch \(e\) \{[\s\S]{0,260}?setError\(errorMessage\(e\)\);/);
+    expect(hook).toContain('notFound: !loading && project === null && error === null');
+    const workbench = await readSource('app/project/[id]/index.tsx');
+    expect(workbench).toContain('error: projectError');
+    expect(workbench).toContain("{projectError ?? t('workbench.missingBook')}");
+  });
 });
