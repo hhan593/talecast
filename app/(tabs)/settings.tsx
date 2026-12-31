@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -97,9 +97,13 @@ export default function SettingsScreen() {
     void services.crashLog.recent().then(setCrashEntries);
   }, [services]);
 
-  useEffect(() => {
-    void reload();
-  }, [reload]);
+  // issue #234：Tabs 设了 detachInactiveScreens:false，设置页不会卸载/重挂。
+  // 改为聚焦即回读：从 LLM 子页返回、切 Tab 回来都能拿到最新的 API Key 状态/统计/用量。
+  useFocusEffect(
+    useCallback(() => {
+      void reload();
+    }, [reload]),
+  );
 
   /** 分区卡片头：小图标 + 组名 */
   const section = (icon: SectionIcon, label: string) => (
