@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import Constants from 'expo-constants';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Animated, { FadeInDown } from 'react-native-reanimated';
@@ -41,6 +41,14 @@ export default function BookshelfScreen() {
   const [menuOpen, setMenuOpen] = useState(false);
   const colorScheme = useColorScheme();
   const menuIconColor = colorScheme === 'dark' ? '#EAE3D5' : '#2C2822';
+
+  // issue #236：书架 Tab 不卸载（detachInactiveScreens:false），从书详情返回后
+  // 列表顺序/标签需回读，否则停在进入应用时的旧值（与设置页 #234 同口径）
+  useFocusEffect(
+    useCallback(() => {
+      void refresh();
+    }, [refresh]),
+  );
 
   useEffect(() => {
     void services.settings.getSetting('bookshelf-view').then((saved) => {

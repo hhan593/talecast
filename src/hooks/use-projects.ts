@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 
 import { useServices } from '@/container';
 import { errorMessage } from '@/domain/result';
@@ -18,9 +18,8 @@ export function useProjects() {
     }
   }, [services]);
 
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
+  // 挂载加载交给页面的 useFocusEffect（issue #236）：书架是 Tab 页、不会卸载重挂，
+  // 聚焦即回读才能拿到书详情里改过的列表；若这里再挂一次会首次双读。
 
   const createProject = useCallback(
     async (title: string) => {
