@@ -509,4 +509,12 @@ describe('组合根与 UI 接线守卫（B8）', () => {
     expect(paramsBody).toMatch(/if \(!result\.ok\) \{[\s\S]{0,160}?return result;/);
     expect(paramsBody).toMatch(/await refresh\(\);\s*return result;/);
   });
+
+  it('音色试听预览态必须持续到播放结束（issue #306）', async () => {
+    const hook = await readSource('src/hooks/use-generation.ts');
+    expect(hook).toMatch(/services\.playback\.subscribe\(\(state\) => \{[\s\S]{0,260}?state\.status === 'done' \|\| state\.status === 'idle'/);
+    expect(hook).toMatch(/state\.projectId !== null && \(state\.status === 'playing' \|\| state\.status === 'waiting'\)/);
+    // 反向：不得再在 playStandalone 返回后立刻 .finally 清预览态
+    expect(hook).not.toMatch(/playStandalone\([\s\S]{0,400}?\}\)\.finally\(\(\) => setPreviewingVoiceId/);
+  });
 });
