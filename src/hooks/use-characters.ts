@@ -107,9 +107,10 @@ export function useCharacters(projectId: string) {
         const result = await services.characters.deleteCharacter(characterId);
         if (!result.ok) {
           setError(result.error.message);
-          return;
+          return result; // issue #262：失败也透出 Result——详情页据此留在原页，否则无条件 back 把错误条一起卸载掉
         }
         await refresh();
+        return result;
       }),
     [refresh, run, services],
   );

@@ -148,6 +148,15 @@ describe('组合根与 UI 接线守卫（B8）', () => {
     expect(hook).toContain('setTruncated(false)');
     const workbench = await readSource('app/project/[id]/index.tsx');
     expect(workbench).toContain("t('workbench.searchTruncated')");
-    expect(workbench).toMatch(/bookSearch\.truncated \?/);
+      expect(workbench).toMatch(/bookSearch\.truncated \?/);
+  });
+
+  it('角色删除失败不得返回上一页：remove 透出 Result（issue #262）', async () => {
+    const hook = await readSource('src/hooks/use-characters.ts');
+    const code = hook.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    expect(code).toMatch(/deleteCharacter\(characterId\)[\s\S]{0,200}?if \(!result\.ok\) \{[\s\S]{0,160}?return result;/);
+    const detail = await readSource('app/project/[id]/characters/[characterId].tsx');
+    expect(detail).toMatch(/characters\.remove\(character\.id\)\.then\(\(result\) => \{[\s\S]{0,80}?if \(result\?\.ok\) router\.back\(\)/);
+    expect(detail).not.toContain('characters.remove(character.id).then(() => router.back())');
   });
 });
