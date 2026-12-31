@@ -495,4 +495,18 @@ describe('组合根与 UI 接线守卫（B8）', () => {
     const review = await readSource('app/project/[id]/review.tsx');
     expect(review).toMatch(/void \(async \(\) => \{\s*try \{\s*const chapters = await services\.libraryQuery\.listChapters\(projectId\);[\s\S]{0,900}?\} catch \{/);
   });
+
+  it('useCharacters.rename / updateParams 必须透出 Result（issue #304）', async () => {
+    const hook = await readSource('src/hooks/use-characters.ts');
+    const renameStart = hook.indexOf('const rename = useCallback(');
+    const renameEnd = hook.indexOf('const remove = useCallback(', renameStart);
+    const renameBody = hook.slice(renameStart, renameEnd);
+    expect(renameBody).toMatch(/if \(!result\.ok\) \{[\s\S]{0,160}?return result;/);
+    expect(renameBody).toMatch(/await refresh\(\);\s*return result;/);
+    const paramsStart = hook.indexOf('const updateParams = useCallback(');
+    const paramsBody = hook.slice(paramsStart);
+    expect(paramsBody).toMatch(/return errError\('voiceBindingParamsMissing'\)/);
+    expect(paramsBody).toMatch(/if \(!result\.ok\) \{[\s\S]{0,160}?return result;/);
+    expect(paramsBody).toMatch(/await refresh\(\);\s*return result;/);
+  });
 });

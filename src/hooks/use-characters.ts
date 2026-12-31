@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { parseProsodyJson, type TtsProsody } from '@/domain/jobs';
 import { useServices } from '@/container';
-import { errorMessage, errorText } from '@/domain/result';
+import { errorMessage, errorText, errError } from '@/domain/result';
 import type { BindingRecord, CharacterRecord, VoiceRecord } from '@/domain/types';
 
 export function useCharacters(projectId: string) {
@@ -99,9 +99,10 @@ export function useCharacters(projectId: string) {
         const result = await services.characters.renameCharacter(characterId, newName);
         if (!result.ok) {
           setError(result.error.message);
-          return; // 失败不刷新：refresh 成功路径会 setError(null) 把刚写的错误擦掉（issue 用户实报「点音色没反应」）
+          return result; // 失败不刷新：refresh 成功路径会 setError(null) 把刚写的错误擦掉（issue 用户实报「点音色没反应」）；issue #304：透出 Result
         }
         await refresh();
+        return result;
       }),
     [refresh, run, services],
   );
@@ -178,7 +179,7 @@ export function useCharacters(projectId: string) {
         const binding = target === 'narrator' ? narratorBinding : bindingFor(target.characterId);
         if (!binding) {
           setError(errorText('voiceBindingParamsMissing'));
-          return;
+          return errError('voiceBindingParamsMissing'); // issue #304：透出 Result
         }
         const merged: TtsProsody = { ...parseProsodyJson(binding.providerParamsJson), ...patch };
         const result = await services.bindings.bindVoice({
@@ -191,9 +192,10 @@ export function useCharacters(projectId: string) {
         });
         if (!result.ok) {
           setError(result.error.message);
-          return;
+          return result; // issue #304：透出 Result
         }
         await refresh();
+        return result;
       }),
     [bindingFor, narratorBinding, projectId, refresh, run, services],
   );
