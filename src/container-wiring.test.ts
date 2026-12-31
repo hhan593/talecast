@@ -543,4 +543,15 @@ describe('组合根与 UI 接线守卫（B8）', () => {
     expect(workbench).toContain('error: projectError');
     expect(workbench).toContain("{projectError ?? t('workbench.missingBook')}");
   });
+
+  it('useReaderPreferences 全部异步链路必须 catch，不得泄漏未处理拒绝（issue #314）', async () => {
+    const hook = await readSource('src/hooks/use-reader-preferences.ts');
+    // 16 处设置读取走永不 reject 的 readSetting（失败按 null 走默认值）
+    expect(hook).toContain('const readSetting = (key: string) => services.settings.getSetting(key).catch(() => null);');
+    expect((hook.match(/\bvoid readSetting\(/g) ?? []).length).toBe(16);
+    // 其余 21 条 void 异步链（恢复偏好 / 写入 / 方向锁 / 音量键）各自带 .catch(() => undefined)
+    expect((hook.match(/\.catch\(\(\) => undefined\)/g) ?? []).length).toBe(21);
+    expect(hook).toMatch(/void orientation\.allowAll\(\)\.catch\(\(\) => undefined\)/);
+    expect(hook).toMatch(/void VolumeManager\.setVolume\([^)]*\)\.catch\(\(\) => undefined\)/);
+  });
 });
