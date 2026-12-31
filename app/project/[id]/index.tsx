@@ -1005,7 +1005,11 @@ export default function ProjectWorkbenchScreen() {
             className={`flex-1 items-center rounded-xl py-2 ${
               catalogView === key ? 'bg-accent' : 'bg-raised dark:bg-card-night'
             }`}
-            onPress={() => setCatalogView(key)}
+            // issue #240：离开搜索页签清掉旧结果/空态/错误，回来是干净的空搜索页
+            onPress={() => {
+              setCatalogView(key);
+              if (key !== 'search') bookSearch.clear();
+            }}
           >
             <Text
               className={`text-sm ${catalogView === key ? 'font-semibold text-white' : 'text-ink dark:text-ink-night'}`}
@@ -1246,7 +1250,11 @@ export default function ProjectWorkbenchScreen() {
               placeholder={t("workbench.searchPlaceholder")}
               placeholderTextColor="#8C8272"
               value={searchInput}
-              onChangeText={setSearchInput}
+              onChangeText={(text) => {
+                setSearchInput(text);
+                // issue #240：输入词变了，旧结果就不再对应当前查询，立即清掉（否则列表/空态还挂着上一次的结果）
+                if (text.trim() !== bookSearch.searchedQuery) bookSearch.clear();
+              }}
               onSubmitEditing={() => void bookSearch.search(searchInput)}
               returnKeyType="search"
             />
