@@ -271,6 +271,11 @@ export const ERRORS = {
     zh: (p: Record<string, string>) => `删除书签失败：${p.reason}`,
     en: (p: Record<string, string>) => `Could not delete the bookmark: ${p.reason}`,
   },
+  searchFailed: {
+    code: 'storage',
+    zh: (p: Record<string, string>) => `搜索失败：${p.reason}`,
+    en: (p: Record<string, string>) => `Search failed: ${p.reason}`,
+  },
   // ---- 角色 / 绑定（characters / bindings）----
   noChapters: { code: 'invalid', zh: '还没有章节', en: 'No chapters yet' },
   characterMissing: { code: 'not_found', zh: '角色不存在', en: 'Character not found' },

@@ -431,4 +431,15 @@ describe('组合根与 UI 接线守卫（B8）', () => {
     expect((workbench.match(/bookmarks\.remove\([^)]*\)\.then\(toastOnFailure\)/g) ?? []).length).toBe(2);
     expect(workbench).not.toMatch(/void (annotations|bookmarks)\.remove\([^)]*\)(?!\.then)/);
   });
+
+  it('搜索失败必须收敛为 Result 并进入错误态（issue #290）', async () => {
+    const service = await readSource('src/services/search.ts');
+    expect(service).toContain("errError('searchFailed', { reason: errorMessage(error) })");
+    expect(service).toMatch(/async searchBook\([\s\S]*?try \{[\s\S]*?\} catch \(error\) \{/);
+    const errors = await readSource('src/domain/errors.ts');
+    expect(errors).toContain('searchFailed:');
+    const hook = await readSource('src/hooks/use-book-search.ts');
+    expect(hook).toMatch(/\} catch \(error\) \{[\s\S]{0,200}?setError\(errorMessage\(error\)\);/);
+    expect(hook).toContain('if (guardRef.current.isCurrent(token))');
+  });
 });

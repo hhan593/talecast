@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 
 import { useServices } from '@/container';
 import { createRequestGuard } from '@/domain/request-guard';
+import { errorMessage } from '@/domain/result';
 import type { BookSearchResult } from '@/services/search';
 
 /** 全文搜索数据入口（R3） */
@@ -36,6 +37,13 @@ export function useBookSearch(projectId: string) {
         }
         setResults(result.value.hits);
         setTruncated(result.value.truncated);
+      } catch (error) {
+        // issue #290：服务层意外抛出时也要落错误态，不能只靠 finally 复位 busy（会泄漏未处理拒绝）
+        if (guardRef.current.isCurrent(token)) {
+          setError(errorMessage(error));
+          setResults(null);
+          setTruncated(false);
+        }
       } finally {
         if (guardRef.current.isCurrent(token)) setBusy(false);
       }
