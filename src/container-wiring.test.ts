@@ -345,4 +345,22 @@ describe('组合根与 UI 接线守卫（B8）', () => {
     // 反向：不得再有裸 void 丢弃（Promise 拒绝无人接）
     expect(workbench).not.toMatch(/void playback\.(pause|resume)\(\)(?!\.then)/);
   });
+
+  it('openChapter 失败必须 toast 可见，不得只写目录视图渲染的 library.error（issue #284）', async () => {
+    const workbench = await readSource('app/project/[id]/index.tsx');
+    const start = workbench.indexOf('const openChapter = useCallback(');
+    const end = workbench.indexOf('openChapterRef.current = openChapter;');
+    expect(start).toBeGreaterThan(0);
+    expect(end).toBeGreaterThan(start);
+    const body = workbench.slice(start, end);
+    // 不得再把失败写进只在目录视图渲染的 library.error
+    expect(body).not.toContain('library.setError');
+    // getChapterText 抛错（源文件缺失）必须 catch 转 toast，不能 void 吞掉
+    expect(body).toMatch(/try \{\s*result = await services\.reading\.getChapterText\(projectId, chapterId\);\s*\} catch \(error\) \{[\s\S]{0,180}?setToastMsg\(errorMessage\(error\)\);/);
+    // Result 失败走 toastOnFailure（三视图均挂载 Toast，见 #276）
+    expect(body).toMatch(/if \(!result\.ok\) \{[\s\S]{0,180}?toastOnFailure\(result\);/);
+    // 依赖改为 toastOnFailure，不再依赖 library
+    expect(body).toContain('[projectId, services, toastOnFailure]');
+    expect(body).not.toMatch(/\[projectId, services, library\]/);
+  });
 });
