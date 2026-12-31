@@ -310,4 +310,15 @@ describe('组合根与 UI 接线守卫（B8）', () => {
     expect(view).toContain("reader.a11yChapter");
     expect(view).toContain("reader.a11yProgress");
   });
+
+  it('「确认并绑定」第二步必须由 confirm 的 Result 门控（issue #280）', async () => {
+    const hook = await readSource('src/hooks/use-characters.ts');
+    // confirm / bindCharacter 都要把 Result 透给调用方（此前只 setError 后 return undefined）
+    expect(hook).toMatch(/const confirm = useCallback\([\s\S]*?if \(!result\.ok\) \{[\s\S]*?return result;[\s\S]*?return result;[\s\S]*?\[refresh, run, services\],/);
+    expect(hook).toMatch(/if \(!result\.ok\) \{[\s\S]*?return result;[\s\S]*?await refresh\(\);[\s\S]*?return result;[\s\S]*?\[projectId, refresh, run, services\],/);
+    // 页面：confirm 成功才 bind，禁止无门控的 `.then(() => { ... bindCharacter`
+    const page = await readSource('app/project/[id]/characters/index.tsx');
+    expect(page).toMatch(/characters\.confirm\(pickerTarget\.characterId\)\.then\(\(result\) => \{[\s\S]{0,160}?if \(result\?\.ok\) void characters\.bindCharacter\(/);
+    expect(page).not.toMatch(/characters\.confirm\([^)]*\)\.then\(\(\) => \{/);
+  });
 });

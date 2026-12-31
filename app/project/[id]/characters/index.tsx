@@ -208,8 +208,9 @@ export default function CharactersScreen() {
               {
                 text: t('characters.confirmAndBind'),
                 onPress: () => {
-                  void characters.confirm(pickerTarget.characterId).then(() => {
-                    void characters.bindCharacter(pickerTarget.characterId, voice.voiceId);
+                  // issue #280：confirm 失败时不得继续 bind——否则错误条被 characterUnconfirmed 覆盖
+                  void characters.confirm(pickerTarget.characterId).then((result) => {
+                    if (result?.ok) void characters.bindCharacter(pickerTarget.characterId, voice.voiceId);
                   });
                 },
               },
