@@ -14,6 +14,7 @@ import { useColorScheme ,
 } from 'react-native';
 
 import { ActionSheet, type ActionSheetItem } from '@/components/action-sheet';
+import { inlineColor } from '@/domain/palette';
 import { AssistantView } from '@/components/workbench/assistant-view';
 import { EditDialog } from '@/components/edit-dialog';
 import { SideDrawer } from '@/components/side-drawer';
@@ -621,7 +622,9 @@ export default function ProjectWorkbenchScreen() {
 
   // ------------------------------------------------------------------ 正文视图
   // ------------------------------------------------------------------ 右侧抽屉
-  const inkColor = colorScheme === 'dark' ? '#EAE3D5' : '#2C2822';
+  const inkColor = inlineColor('ink', colorScheme);
+  const accentColor = inlineColor('accent', colorScheme);
+  const placeholderColor = inlineColor('muted', colorScheme);
   // 早退 return 之下不再调 hook：Set 直接按次渲染构建（章节数量级，无性能问题）
   const chapterIds = new Set(chapters.map((c) => c.id));
   const playingThisBook =
@@ -649,7 +652,7 @@ export default function ProjectWorkbenchScreen() {
       }`}
       onPress={params.onPress}
     >
-      <Ionicons name={params.icon} size={18} color={params.active ? '#B5442D' : inkColor} />
+      <Ionicons name={params.icon} size={18} color={params.active ? accentColor : inkColor} />
       <Text
         className={`flex-1 text-sm ${params.active ? 'text-accent dark:text-accent-night' : 'text-ink dark:text-ink-night'}`}
         numberOfLines={1}
@@ -1265,7 +1268,7 @@ export default function ProjectWorkbenchScreen() {
             <TextInput
               className="flex-1 rounded-xl bg-raised px-3 py-2 text-sm text-ink dark:bg-card-night dark:text-ink-night"
               placeholder={t("workbench.searchPlaceholder")}
-              placeholderTextColor="#8C8272"
+              placeholderTextColor={placeholderColor}
               value={searchInput}
               onChangeText={(text) => {
                 setSearchInput(text);

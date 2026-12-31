@@ -4,6 +4,7 @@ import { FlatList, Pressable, Text, TextInput, View, useColorScheme } from 'reac
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { resolveAssistantScope, type AssistantScope } from '@/domain/assistant';
+import { inlineColor } from '@/domain/palette';
 import { useI18n } from '@/hooks/use-i18n';
 
 /**
@@ -45,6 +46,9 @@ export interface AssistantViewProps {
 export function AssistantView(props: AssistantViewProps) {
   const { t } = useI18n();
   const colorScheme = useColorScheme();
+  const inkColor = inlineColor('ink', colorScheme);
+  const accentColor = inlineColor('accent', colorScheme);
+  const mutedColor = inlineColor('muted', colorScheme);
   const insets = useSafeAreaInsets();
   const listRef = useRef<FlatList<AssistantMessageItem> | null>(null);
   const [chaptersOpen, setChaptersOpen] = useState(false);
@@ -75,7 +79,7 @@ export function AssistantView(props: AssistantViewProps) {
       }`}
       onPress={params.onPress}
     >
-      {params.icon ? <Ionicons name={params.icon} size={12} color={params.active ? '#B5442D' : '#8C8272'} /> : null}
+      {params.icon ? <Ionicons name={params.icon} size={12} color={params.active ? accentColor : mutedColor} /> : null}
       <Text
         className={`text-xs ${params.active ? 'font-semibold text-accent dark:text-accent-night' : 'text-ink dark:text-ink-night'}`}
         numberOfLines={1}
@@ -102,7 +106,7 @@ export function AssistantView(props: AssistantViewProps) {
           className="h-11 w-11 items-center justify-center"
           onPress={props.onBack}
         >
-          <Ionicons name="chevron-back" size={22} color={colorScheme === 'dark' ? '#EAE3D5' : '#2C2822'} />
+          <Ionicons name="chevron-back" size={22} color={inkColor} />
         </Pressable>
         <Text className="flex-1 text-center text-sm font-semibold text-ink dark:text-ink-night">
           {t('assistant.title')}
@@ -159,7 +163,7 @@ export function AssistantView(props: AssistantViewProps) {
                     >
                       {item.title}
                     </Text>
-                    {active ? <Ionicons name="checkmark" size={14} color="#B5442D" /> : null}
+                    {active ? <Ionicons name="checkmark" size={14} color={accentColor} /> : null}
                   </Pressable>
                 );
               }}
@@ -248,7 +252,7 @@ export function AssistantView(props: AssistantViewProps) {
         <TextInput
           className="max-h-28 flex-1 rounded-xl border border-line px-3 py-2 text-sm text-ink dark:border-line-night dark:text-ink-night"
           placeholder={t('assistant.placeholder')}
-          placeholderTextColor="#8C8272"
+          placeholderTextColor={mutedColor}
           value={props.input}
           onChangeText={props.onInputChange}
           multiline

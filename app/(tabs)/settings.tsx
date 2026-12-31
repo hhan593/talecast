@@ -14,6 +14,8 @@ import {
 } from 'react-native';
 
 import { useServices } from '@/container';
+
+import { inlineColor } from '@/domain/palette';
 import Constants from 'expo-constants';
 
 import { useI18n } from '@/hooks/use-i18n';
@@ -62,7 +64,9 @@ export default function SettingsScreen() {
   const { t, changeLanguage } = useI18n();
   const { checkAndPrompt, installPhase, installProgress } = useUpdatePrompt();
   const colorScheme = useColorScheme();
-  const muted = colorScheme === 'dark' ? '#9C917E' : '#8C8272';
+  const muted = inlineColor('muted', colorScheme);
+  const accentColor = inlineColor('accent', colorScheme);
+  const switchOff = inlineColor('switchOff', colorScheme);
 
   const [updateChecking, setUpdateChecking] = useState(false);
   const [stats, setStats] = useState<ReadingStats | null>(null);
@@ -95,7 +99,7 @@ export default function SettingsScreen() {
     const lang = await services.settings.getSetting('app-language');
     setAppLanguage(lang === 'zh' || lang === 'en' ? lang : 'system');
     void services.crashLog.recent().then(setCrashEntries);
-  }, [services]);
+  }, [services, setCrashEntries]);
 
   // issue #234：Tabs 设了 detachInactiveScreens:false，设置页不会卸载/重挂。
   // 改为聚焦即回读：从 LLM 子页返回、切 Tab 回来都能拿到最新的 API Key 状态/统计/用量。
@@ -109,7 +113,7 @@ export default function SettingsScreen() {
   const section = (icon: SectionIcon, label: string) => (
     <View className="mb-2 mt-5 flex-row items-center gap-2 px-1">
       <View className="h-5 w-5 items-center justify-center rounded-md bg-raised dark:bg-raised-night">
-        <Ionicons name={SECTION_ICONS[icon]} size={12} color="#B5442D" />
+        <Ionicons name={SECTION_ICONS[icon]} size={12} color={accentColor} />
       </View>
       <Text className="text-xs font-semibold tracking-wide text-muted dark:text-muted-night">{label}</Text>
     </View>
@@ -149,9 +153,9 @@ export default function SettingsScreen() {
           <Switch
             value={value}
             onValueChange={() => undefined}
-            trackColor={{ false: colorScheme === 'dark' ? '#4A4238' : '#D3D1C7', true: '#B5442D' }}
+            trackColor={{ false: switchOff, true: accentColor }}
             thumbColor="#FFFFFF"
-            ios_backgroundColor={colorScheme === 'dark' ? '#4A4238' : '#D3D1C7'}
+            ios_backgroundColor={switchOff}
             accessible={false}
           />
         </View>

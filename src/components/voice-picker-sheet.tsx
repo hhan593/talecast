@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, FlatList, Modal, Pressable, Text, TextInput, View } from 'react-native';
+import { Animated, FlatList, Modal, Pressable, Text, TextInput, useColorScheme, View } from 'react-native';
 
+import { inlineColor } from '@/domain/palette';
 import type { VoiceRecord } from '@/domain/types';
 import { useI18n } from '@/hooks/use-i18n';
 
@@ -50,6 +51,8 @@ export function VoicePickerSheet(props: {
   onRefresh?: () => void;
 }) {
   const { t } = useI18n();
+  const colorScheme = useColorScheme();
+  const accentColor = inlineColor('accent', colorScheme);
   const [query, setQuery] = useState('');
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -107,7 +110,7 @@ export function VoicePickerSheet(props: {
                     }}
                   >
                     {selected ? (
-                      <Ionicons name="checkmark-circle" size={16} color="#B5442D" />
+                      <Ionicons name="checkmark-circle" size={16} color={accentColor} />
                     ) : null}
                     <View className="flex-1">
                       <Text className="font-semibold text-ink dark:text-ink-night">{item.name}</Text>
@@ -127,7 +130,7 @@ export function VoicePickerSheet(props: {
                       hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                       onPress={() => props.onPreview?.(item)}
                     >
-                      {previewing ? <WaveBars /> : <Ionicons name="volume-high-outline" size={18} color="#B5442D" />}
+                      {previewing ? <WaveBars /> : <Ionicons name="volume-high-outline" size={18} color={accentColor} />}
                     </Pressable>
                   ) : null}
                 </View>

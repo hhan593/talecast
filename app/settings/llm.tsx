@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, useColorScheme, View } from 'react-native';
 
 import { useServices } from '@/container';
+
+import { inlineColor } from '@/domain/palette';
 import { useI18n } from '@/hooks/use-i18n';
 
 /**
@@ -14,7 +16,8 @@ export default function LlmSettingsScreen() {
   const services = useServices();
   const { t } = useI18n();
   const colorScheme = useColorScheme();
-  const inkColor = colorScheme === 'dark' ? '#EAE3D5' : '#2C2822';
+  const inkColor = inlineColor('ink', colorScheme);
+  const placeholderColor = inlineColor('muted', colorScheme);
 
   const [endpoint, setEndpoint] = useState('');
   const [model, setModel] = useState('');
@@ -78,7 +81,7 @@ export default function LlmSettingsScreen() {
                   value={endpoint}
                   onChangeText={setEndpoint}
                   placeholder="https://api.example.com/v1"
-                  placeholderTextColor="#8C8272"
+                  placeholderTextColor={placeholderColor}
                   autoCapitalize="none"
                   autoCorrect={false}
                 />
@@ -90,7 +93,7 @@ export default function LlmSettingsScreen() {
                   value={model}
                   onChangeText={setModel}
                   placeholder={t('settings.modelPlaceholder')}
-                  placeholderTextColor="#8C8272"
+                  placeholderTextColor={placeholderColor}
                   autoCapitalize="none"
                   autoCorrect={false}
                 />
@@ -106,7 +109,7 @@ export default function LlmSettingsScreen() {
                   value={apiKey}
                   onChangeText={setApiKey}
                   placeholder={hasApiKey ? '••••••••' : 'sk-...'}
-                  placeholderTextColor="#8C8272"
+                  placeholderTextColor={placeholderColor}
                   secureTextEntry
                   autoCapitalize="none"
                 />

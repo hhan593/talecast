@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { Animated, Modal, Pressable, Text, View, useColorScheme } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { inlineColor } from '@/domain/palette';
 import { useI18n } from '@/hooks/use-i18n';
 
 export interface ActionSheetItem {
@@ -31,7 +32,8 @@ export function ActionSheet(props: {
   const colorScheme = useColorScheme();
   const insets = useSafeAreaInsets();
   const anim = useRef(new Animated.Value(0)).current;
-  const iconColor = colorScheme === 'dark' ? '#EAE3D5' : '#2C2822';
+  const iconColor = inlineColor('ink', colorScheme);
+  const accentColor = inlineColor('accent', colorScheme);
 
   useEffect(() => {
     if (props.visible) Animated.timing(anim, { toValue: 1, duration: 200, useNativeDriver: true }).start();
@@ -72,9 +74,9 @@ export function ActionSheet(props: {
                 }}
               >
                 {item.selected ? (
-                  <Ionicons name="checkmark-circle" size={17} color="#B5442D" />
+                  <Ionicons name="checkmark-circle" size={17} color={accentColor} />
                 ) : item.icon ? (
-                  <Ionicons name={item.icon} size={18} color={item.destructive ? '#B5442D' : iconColor} />
+                  <Ionicons name={item.icon} size={18} color={item.destructive ? accentColor : iconColor} />
                 ) : null}
                 <Text
                   className={`text-sm ${item.destructive ? 'text-danger' : 'text-ink dark:text-ink-night'} ${item.selected ? 'font-semibold' : ''}`}
