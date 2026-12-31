@@ -729,7 +729,7 @@ export default function ProjectWorkbenchScreen() {
         onCycleRate={() => {
           const rates = [0.8, 1.0, 1.2, 1.5, 2.0];
           const next = rates[(rates.indexOf(playback.state.rate) + 1) % rates.length];
-          void playback.setRate(next);
+          void playback.setRate(next).then(toastOnFailure);
         }}
         onSelectFontSize={selectFontSize}
         onSelectLineSpacing={selectLineSpacing}
@@ -765,7 +765,7 @@ export default function ProjectWorkbenchScreen() {
           current.chapter.startOffset +
             playback.state.chapterProgress * (current.chapter.endOffset - current.chapter.startOffset),
         )}
-        onSeekProgress={(offset) => void playback.seekToChapterOffset(current.chapter.id, offset)}
+        onSeekProgress={(offset) => void playback.seekToChapterOffset(current.chapter.id, offset).then(toastOnFailure)}
         segmentPositionMs={playback.state.segmentPositionMs}
         segmentDurationMs={playback.state.segmentDurationMs}
         onScrollTap={toggleAutoScrollPause}
