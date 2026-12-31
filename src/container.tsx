@@ -243,6 +243,7 @@ const services = {
     projectRepository: adapters.projectRepository,
     sourceFileStore: sandboxSourceFileStore,
     receiptStore: adapters.receiptStore,
+    share: (file) => shareTextFile(file.name, file.content, file.mimeType),
   }),
   backup: createBackupService({
     projectRepository: adapters.projectRepository,
@@ -256,8 +257,6 @@ const services = {
   screenOrientation: new ScreenOrientationAdapter(),
   crashLog: createCrashLogService(),
   newCommandId,
-  /** 通用文本文件分享（笔记导出等）：adapter 能力经组合根透出（唯一出口） */
-  shareTextFile,
 };
 
   // 应用启动恢复：中断的生成任务标记失败；倍速偏好恢复（F-1）。

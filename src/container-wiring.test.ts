@@ -202,4 +202,19 @@ describe('组合根与 UI 接线守卫（B8）', () => {
     expect(session).toMatch(/const result =[\s\S]{0,300}?await playback\.setSleepTimer\(/);
     expect(session).toMatch(/if \(!result\.ok\) options\.onToast\(result\.error\.message\)/);
   });
+
+  it('笔记导出失败/分享抛错必须可达用户：走服务 Result + toast（issue #268）', async () => {
+    const service = await readSource('src/services/annotations.ts');
+    expect(service).toContain('exportMarkdownAndShare(');
+    expect(service).toMatch(/if \(!deps\.share\) return errError\('shareUnsupported'\)/);
+    expect(service).toMatch(/catch \(error\) \{\s*return errError\('shareFailed', \{ reason: errorMessage\(error\) \}\);/);
+    const container = await readSource('src/container.tsx');
+    // 组合根给 annotations 注入 share；页面不再直接调用适配器出口 shareTextFile
+    expect(container).toMatch(/createAnnotationsService\(\{[\s\S]{0,400}?share: \(file\) => shareTextFile\(file\.name, file\.content, file\.mimeType\)/);
+    expect(container).not.toContain('  shareTextFile,\n};');
+    const workbench = await readSource('app/project/[id]/index.tsx');
+    expect(workbench).toContain('exportMarkdownAndShare(projectId, project?.title ?? t(\'workbench.notesFallback\'))');
+    expect(workbench).toMatch(/exportMarkdownAndShare\([\s\S]{0,160}?\.then\(toastOnFailure\)/);
+    expect(workbench).not.toContain('services.shareTextFile(');
+  });
 });

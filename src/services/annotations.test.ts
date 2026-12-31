@@ -7,7 +7,7 @@ import {
   FakeReceiptStore,
   FakeSourceFileStore } from './fakes';
 
-async function setup() {
+async function setup(share?: (file: { name: string; content: string; mimeType: string }) => Promise<void>) {
   const project = { id: 'p1', title: '示例书', description: '', tags: [], revision: 0, createdAt: 1, updatedAt: 1 };
   const projects = new FakeProjectRepository([project]);
   const library = {
@@ -26,7 +26,8 @@ async function setup() {
     libraryRepository: library,
     projectRepository: projects,
     sourceFileStore: files,
-    receiptStore: new FakeReceiptStore() });
+    receiptStore: new FakeReceiptStore(),
+    share });
   return { service, fullText };
 }
 
@@ -87,5 +88,46 @@ describe('v0.12.0 划线与笔记（service）', () => {
     expect(result.value.markdown).toContain('《示例书》');
     expect(result.value.markdown).toContain('## 第一章');
     expect(result.value.markdown).toContain('**笔记**：精彩');
+  });
+
+  it('导出并分享：缺 share 给 shareUnsupported（issue #268）', async () => {
+    const { service } = await setup();
+    const result = await service.exportMarkdownAndShare('p1', '示例书');
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.code).toBe('invalid');
+    expect(result.error.message).toContain('分享');
+  });
+
+  it('导出并分享：share 抛异常收敛为 shareFailed 并带 reason（issue #268）', async () => {
+    const { service } = await setup(async () => {
+      throw new Error('disk full');
+    });
+    const result = await service.exportMarkdownAndShare('p1', '示例书');
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.code).toBe('storage');
+    expect(result.error.message).toContain('disk full');
+  });
+
+  it('导出并分享：成功时传 -notes.md 与 text/markdown，文件名截断 20 字（issue #268）', async () => {
+    const shared: { name: string; content: string; mimeType: string }[] = [];
+    const { service, fullText } = await setup(async (file) => void shared.push(file));
+    await service.addAnnotation({
+      commandId: 'c1',
+      projectId: 'p1',
+      chapterId: 'ch1',
+      startOffset: fullText.indexOf('正文'),
+      endOffset: fullText.indexOf('正文') + 6,
+      note: '精彩',
+    });
+    const result = await service.exportMarkdownAndShare('p1', '一个非常非常长的书名超过二十个字符需要截断处理');
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.count).toBe(1);
+    expect(shared).toHaveLength(1);
+    expect(shared[0].name).toBe('一个非常非常长的书名超过二十个字符需要截-notes.md');
+    expect(shared[0].mimeType).toBe('text/markdown');
+    expect(shared[0].content).toContain('**笔记**：精彩');
   });
 });

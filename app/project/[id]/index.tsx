@@ -1181,18 +1181,11 @@ export default function ProjectWorkbenchScreen() {
             <Pressable
               accessibilityRole="button"
               className="mb-2 items-center rounded-xl bg-raised py-2.5 dark:bg-card-night"
-              onPress={() => {
+              onPress={() =>
                 void services.annotations
-                  .exportMarkdown(projectId)
-                  .then((result) => {
-                    if (!result.ok) return;
-                    void services.shareTextFile(
-                      `${(project?.title ?? t('workbench.notesFallback')).slice(0, 20)}-notes.md`,
-                      result.value.markdown,
-                      'text/markdown',
-                    );
-                  });
-              }}
+                  .exportMarkdownAndShare(projectId, project?.title ?? t('workbench.notesFallback'))
+                  .then(toastOnFailure)
+              }
             >
               <Text className="text-sm text-ink dark:text-ink-night">{t('workbench.exportMarkdown')}</Text>
             </Pressable>
