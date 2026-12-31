@@ -40,7 +40,7 @@ import {
   type ReaderPage,
 } from '@/domain/reader';
 
-import { sliceStyledText } from '@/domain/annotations';
+import { sliceStyledTextWithSelection } from '@/domain/annotations';
 import { formatClock } from '@/domain/listening';
 import { READER_THEMES, THEME_CYCLE, type ReaderThemeKey } from '@/domain/reader-theme';
 import type { Paragraph } from '@/domain/source';
@@ -703,7 +703,7 @@ export function ReaderView(props: ReaderViewProps) {
     handleTap(event);
   };
 
-  // 高亮渲染：搜索命中 + 划线区间合并切片（字符级，重叠合并）
+  // 高亮渲染：搜索命中 + 划线区间 + 听书词级，长按选区叠加（issue #246）
   const highlightSpans = (text: string, absoluteStart: number): ReactNode => {
     const ranges: { start: number; end: number }[] = [];
     const searchRange = props.highlightRange;
@@ -728,9 +728,22 @@ export function ReaderView(props: ReaderViewProps) {
         end: Math.min(text.length, word.end - absoluteStart),
       });
     }
-    if (ranges.length === 0) return text;
-    return sliceStyledText(text, ranges).map((slice, index) =>
-      slice.highlighted ? (
+    // issue #246：长按选区此前只用于操作条与重叠判断，正文上没有任何视觉反馈
+    const selection = props.longPressRange;
+    const selectionRange =
+      selection && selection.end > absoluteStart && selection.start < absoluteStart + text.length
+        ? {
+            start: Math.max(0, selection.start - absoluteStart),
+            end: Math.min(text.length, selection.end - absoluteStart),
+          }
+        : null;
+    if (ranges.length === 0 && !selectionRange) return text;
+    return sliceStyledTextWithSelection(text, ranges, selectionRange).map((slice, index) =>
+      slice.selected ? (
+        <Text key={index} style={{ backgroundColor: theme.actionHex, color: theme.actionTextHex }}>
+          {slice.text}
+        </Text>
+      ) : slice.highlighted ? (
         <Text key={index} style={{ backgroundColor: theme.highlightBgHex }}>
           {slice.text}
         </Text>
