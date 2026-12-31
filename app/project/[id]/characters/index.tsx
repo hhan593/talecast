@@ -74,7 +74,7 @@ export default function CharactersScreen() {
             ? `${t('characters.currentVoice')}：${narratorVoiceName}`
             : t('characters.unboundHint', { voice: defaultVoiceLabel() })}
         </Text>
-        <Text className="mt-1 text-xs text-faint">
+        <Text className="mt-1 text-xs text-faint dark:text-faint-night">
           {t('characters.dialogueHint')}
         </Text>
         {characters.narratorBinding ? (
@@ -126,7 +126,7 @@ export default function CharactersScreen() {
                   {item.name}
                   {item.confirmed ? ' ✓' : ''}
                 </Text>
-                <Text className="text-xs text-faint">{binding ? characters.voiceName(binding.voiceId) : t('characters.unbound')}</Text>
+                <Text className="text-xs text-faint dark:text-faint-night">{binding ? characters.voiceName(binding.voiceId) : t('characters.unbound')}</Text>
               </View>
               <Text className="mt-1 text-xs text-muted dark:text-muted-night" numberOfLines={2}>
                 {characterProfileText(item.profileJson)}
@@ -138,11 +138,11 @@ export default function CharactersScreen() {
                   </Pressable>
                 ) : (
                   <Pressable className="rounded-md bg-raised px-2 py-1 dark:bg-card-night" onPress={() => setPickerTarget({ characterId: item.id })}>
-                    <Text className="text-xs text-muted dark:text-ink-night">{t('characters.bindVoice')}</Text>
+                    <Text className="text-xs text-muted dark:text-muted-night">{t('characters.bindVoice')}</Text>
                   </Pressable>
                 )}
                 <Pressable className="rounded-md bg-raised px-2 py-1 dark:bg-card-night" onPress={() => setRenameTarget({ id: item.id, name: item.name })}>
-                  <Text className="text-xs text-muted dark:text-ink-night">{t('characters.rename')}</Text>
+                  <Text className="text-xs text-muted dark:text-muted-night">{t('characters.rename')}</Text>
                 </Pressable>
                 {!item.manualProtected ? (
                   <Pressable

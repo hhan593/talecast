@@ -85,7 +85,7 @@ export default function BookSourceScreen() {
               <Text className="font-semibold text-ink dark:text-ink-night" numberOfLines={1}>
                 {item.sourceName}
               </Text>
-              <Text className="mt-0.5 text-xs text-faint" numberOfLines={1}>
+              <Text className="mt-0.5 text-xs text-faint dark:text-faint-night" numberOfLines={1}>
                 {item.sourceUrl}
               </Text>
               <View className="mt-2 flex-row gap-2">

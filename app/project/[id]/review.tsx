@@ -123,7 +123,7 @@ export default function ReviewModal() {
             <Text className="font-semibold text-ink dark:text-ink-night">
               {index + 1}. {item.title}
             </Text>
-            <Text className="mt-1 text-xs text-faint">
+            <Text className="mt-1 text-xs text-faint dark:text-faint-night">
               {t('review.offset', { start: item.startOffset, end: item.endOffset })}
             </Text>
             {excerpts[item.startOffset] !== undefined ? (
@@ -136,7 +136,7 @@ export default function ReviewModal() {
         ItemSeparatorComponent={() => <View className="h-2" />}
         ListEmptyComponent={
           <View className="items-center py-12">
-            <Text className="text-sm text-muted">{t('review.missing')}</Text>
+            <Text className="text-sm text-muted dark:text-muted-night">{t('review.missing')}</Text>
           </View>
         }
       />

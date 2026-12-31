@@ -206,14 +206,14 @@ export default function SettingsScreen() {
           <Text className="text-[11px] text-muted dark:text-muted-night">{t('settings.statToday')}</Text>
           <Text className="mt-1 font-serif text-xl font-semibold text-ink dark:text-ink-night">
             {Math.round((stats?.todayMs ?? 0) / 60000)}
-            <Text className="ml-0.5 text-[11px] font-normal text-muted">{t('settings.unitMin')}</Text>
+            <Text className="ml-0.5 text-[11px] font-normal text-muted dark:text-muted-night">{t('settings.unitMin')}</Text>
           </Text>
         </View>
         <View className="flex-1 rounded-xl border border-line bg-card px-3 py-2.5 dark:border-line-night dark:bg-card-night">
           <Text className="text-[11px] text-muted dark:text-muted-night">{t('settings.statChars')}</Text>
           <Text className="mt-1 font-serif text-xl font-semibold text-ink dark:text-ink-night">
             {stats?.todayChars ?? 0}
-            <Text className="ml-0.5 text-[11px] font-normal text-muted">{t('settings.unitChar')}</Text>
+            <Text className="ml-0.5 text-[11px] font-normal text-muted dark:text-muted-night">{t('settings.unitChar')}</Text>
           </Text>
         </View>
       </View>
@@ -420,7 +420,7 @@ export default function SettingsScreen() {
                 {t('settings.usageTtsShort', { ok: usage.ttsOk, failed: usage.ttsFailed })}
               </Text>
               <Pressable accessibilityRole="button" onPress={() => void reload()}>
-                <Text className="text-[11px] text-accent">{t('settings.refresh')}</Text>
+                <Text className="text-[11px] text-accent dark:text-accent-night">{t('settings.refresh')}</Text>
               </Pressable>
             </View>
           ) : null}
@@ -445,7 +445,7 @@ export default function SettingsScreen() {
           t('settings.capLocal'),
         ].map((line, i) => (
           <View key={i} className="mb-1.5 flex-row gap-2">
-            <Text className="text-[11px] text-accent">·</Text>
+            <Text className="text-[11px] text-accent dark:text-accent-night">·</Text>
             <Text className="flex-1 text-[11px] leading-4 text-muted dark:text-muted-night">{line.replace(/^·\s*/, '')}</Text>
           </View>
         ))}

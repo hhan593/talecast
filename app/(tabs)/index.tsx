@@ -258,7 +258,7 @@ export default function BookshelfScreen() {
             >
               <Text className="font-serif text-base font-semibold tracking-wide text-ink dark:text-ink-night">{item.title}</Text>
               {item.tags.length > 0 ? (
-                <Text className="mt-0.5 text-[10px] text-accent" numberOfLines={1}>
+                <Text className="mt-0.5 text-[10px] text-accent dark:text-accent-night" numberOfLines={1}>
                   {item.tags.join(' / ')}
                 </Text>
               ) : null}

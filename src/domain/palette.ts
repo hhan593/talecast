@@ -11,7 +11,7 @@ const TOKENS = {
   ink: { light: '#2C2822', dark: '#EAE3D5' },
   accent: { light: '#B5442D', dark: '#D4633F' },
   muted: { light: '#8C8272', dark: '#9C917E' },
-  faint: { light: '#B3A992', dark: '#6E675C' },
+  faint: { light: '#B3A992', dark: '#8A8173' },
   switchOff: { light: '#D3D1C7', dark: '#4A4238' },
 } as const;
 
