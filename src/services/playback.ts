@@ -595,25 +595,39 @@ export function createPlaybackService(deps: PlaybackDeps) {
 
     playChapter,
 
-    async pause(): Promise<void> {
+    async pause(): Promise<Result<null>> {
       playbackEpoch += 1;
-      await deps.audioPlayer.pause();
+      try {
+        await deps.audioPlayer.pause();
+      } catch (error) {
+        // issue #282：暂停失败不得静默——否则状态仍停在「播放中」，UI 卡住且无任何提示
+        return errError('pauseFailed', { reason: errorMessage(error) });
+      }
       setState({ status: 'paused', pendingSegmentIndex: null });
+      return ok(null);
     },
 
-    async resume(): Promise<void> {
-      // 渐弱 3 秒窗口内点"继续播放"同样不能被旧链接管（issue #28）
-      invalidateFadeForNewPlayback();
-      if (pendingReloadIndex !== null && queue[pendingReloadIndex]) {
-        const target = pendingReloadIndex;
-        await loadAndPlay(target);
-        if (state.projectId && state.chapterId) {
-          void deps.generationService?.pregenUpcomingChapters(state.projectId, state.chapterId);
+    async resume(): Promise<Result<null>> {
+      try {
+        // 渐弱 3 秒窗口内点"继续播放"同样不能被旧链接管（issue #28）
+        invalidateFadeForNewPlayback();
+        if (pendingReloadIndex !== null && queue[pendingReloadIndex]) {
+          const target = pendingReloadIndex;
+          const loaded = await loadAndPlay(target);
+          // issue #282：loadAndPlay 的 Result 此前被丢弃——重载失败必须透出，且不触发预生成
+          if (!loaded.ok) return loaded;
+          if (state.projectId && state.chapterId) {
+            void deps.generationService?.pregenUpcomingChapters(state.projectId, state.chapterId);
+          }
+          return ok(null);
         }
-        return;
+        await deps.audioPlayer.play();
+        setState({ status: 'playing', pendingSegmentIndex: null });
+        return ok(null);
+      } catch (error) {
+        // issue #282：播放器抛错（原生模块初始化失败 / Web 预览不支持）不得被 void 吞掉
+        return errError('resumeFailed', { reason: errorMessage(error) });
       }
-      await deps.audioPlayer.play();
-      setState({ status: 'playing', pendingSegmentIndex: null });
     },
 
     /** 点段跳转 / 拖动进度到某段起点 */

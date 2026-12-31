@@ -726,8 +726,8 @@ export default function ProjectWorkbenchScreen() {
           setLongPressRange(null);
           setView('chapters');
         }}
-        onPause={() => void playback.pause()}
-        onResume={() => void playback.resume()}
+        onPause={() => void playback.pause().then(toastOnFailure)}
+        onResume={() => void playback.resume().then(toastOnFailure)}
         onCycleRate={() => {
           const rates = [0.8, 1.0, 1.2, 1.5, 2.0];
           const next = rates[(rates.indexOf(playback.state.rate) + 1) % rates.length];
@@ -853,8 +853,8 @@ export default function ProjectWorkbenchScreen() {
           active: listeningHere || pausedHere,
           onPress: () => {
             setReaderDrawerOpen(false);
-            if (listeningHere) void playback.pause();
-            else if (pausedHere) void playback.resume();
+            if (listeningHere) void playback.pause().then(toastOnFailure);
+            else if (pausedHere) void playback.resume().then(toastOnFailure);
             else playWithAlert(current.chapter.id);
           },
         })}
@@ -1396,8 +1396,8 @@ export default function ProjectWorkbenchScreen() {
           active: playingThisBook || pausedThisBook,
           onPress: () => {
             setDrawerOpen(false);
-            if (playingThisBook) void playback.pause();
-            else if (pausedThisBook) void playback.resume();
+            if (playingThisBook) void playback.pause().then(toastOnFailure);
+            else if (pausedThisBook) void playback.resume().then(toastOnFailure);
             else if (chapters.length > 0) playWithAlert(chapters[0].id);
           },
         })}

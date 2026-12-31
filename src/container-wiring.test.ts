@@ -321,4 +321,28 @@ describe('组合根与 UI 接线守卫（B8）', () => {
     expect(page).toMatch(/characters\.confirm\(pickerTarget\.characterId\)\.then\(\(result\) => \{[\s\S]{0,160}?if \(result\?\.ok\) void characters\.bindCharacter\(/);
     expect(page).not.toMatch(/characters\.confirm\([^)]*\)\.then\(\(\) => \{/);
   });
+
+  it('pause / resume 失败必须透出 Result 并经 toast 可见（issue #282）', async () => {
+    const service = await readSource('src/services/playback.ts');
+    // 两个写操作都改为 Result：不得再有 Promise<void> 形态
+    expect(service).toContain('async pause(): Promise<Result<null>>');
+    expect(service).toContain('async resume(): Promise<Result<null>>');
+    expect(service).not.toMatch(/async pause\(\): Promise<void>/);
+    expect(service).not.toMatch(/async resume\(\): Promise<void>/);
+    // pause 抛错 → pauseFailed；resume 抛错 → resumeFailed
+    expect(service).toMatch(/if \(!loaded\.ok\) return loaded;/);
+    expect(service).toContain("errError('pauseFailed', { reason: errorMessage(error) })");
+    expect(service).toContain("errError('resumeFailed', { reason: errorMessage(error) })");
+    const errors = await readSource('src/domain/errors.ts');
+    expect(errors).toContain('pauseFailed:');
+    expect(errors).toContain('resumeFailed:');
+    // 工作台 6 处调用点（阅读器播放按钮 / 阅读器抽屉 / 目录抽屉 × pause+resume）都接 toastOnFailure
+    const workbench = await readSource('app/project/[id]/index.tsx');
+    const pauseCalls = workbench.match(/void playback\.pause\(\)\.then\(toastOnFailure\)/g) ?? [];
+    const resumeCalls = workbench.match(/void playback\.resume\(\)\.then\(toastOnFailure\)/g) ?? [];
+    expect(pauseCalls.length).toBe(3);
+    expect(resumeCalls.length).toBe(3);
+    // 反向：不得再有裸 void 丢弃（Promise 拒绝无人接）
+    expect(workbench).not.toMatch(/void playback\.(pause|resume)\(\)(?!\.then)/);
+  });
 });

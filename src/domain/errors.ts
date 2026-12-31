@@ -451,6 +451,16 @@ export const ERRORS = {
     zh: (p: Record<string, string>) => `倍速设置失败：${p.reason}`,
     en: (p: Record<string, string>) => `Rate change failed: ${p.reason}`,
   },
+  pauseFailed: {
+    code: 'network',
+    zh: (p: Record<string, string>) => `暂停失败：${p.reason}`,
+    en: (p: Record<string, string>) => `Pause failed: ${p.reason}`,
+  },
+  resumeFailed: {
+    code: 'network',
+    zh: (p: Record<string, string>) => `继续播放失败：${p.reason}`,
+    en: (p: Record<string, string>) => `Resume failed: ${p.reason}`,
+  },
   // ---- 更新（update）----
   inAppUnsupported: {
     code: 'invalid',
