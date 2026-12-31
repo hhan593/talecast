@@ -123,6 +123,11 @@ export const ERRORS = {
   noText: { code: 'invalid', zh: '还没有导入文本，先导入 TXT', en: 'No text imported yet — import a TXT first' },
   bookMissing: { code: 'not_found', zh: '书籍不存在', en: 'Book not found' },
   proposalMissing: { code: 'not_found', zh: '候选不存在', en: 'Proposal not found' },
+  proposalCorrupt: {
+    code: 'storage',
+    zh: '分章候选数据已损坏，请重新分章',
+    en: 'Proposal data is corrupted — please re-split',
+  },
   proposalNotPending: {
     code: 'conflict',
     zh: '该候选已被采用或撤销',

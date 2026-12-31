@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '@/container';
-import type { ChapterDraft, ProposalStatus } from '@/domain/split';
+import { errorText } from '@/domain/result';
+import { parseChapterDrafts, type ChapterDraft, type ProposalStatus } from '@/domain/split';
 import type { SplitProposalRecord } from '@/domain/ports';
 import type { Project } from '@/domain/types';
 
@@ -31,7 +32,14 @@ export function useProposal(
   const reload = useCallback(async () => {
     const found = await services.libraryQuery.getProposal(proposalId);
     setRecord(found);
-    setDrafts(found ? (JSON.parse(found.payloadJson) as ChapterDraft[]) : []);
+    // issue #256：payloadJson 是落库字符串，脏值不再抛异常白屏；解析失败给错误条
+    const parsed = found ? parseChapterDrafts(found.payloadJson) : [];
+    if (parsed === null) {
+      setDrafts([]);
+      setError(errorText('proposalCorrupt'));
+      return;
+    }
+    setDrafts(parsed);
   }, [proposalId, services]);
 
   useEffect(() => {

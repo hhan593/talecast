@@ -109,4 +109,13 @@ describe('组合根与 UI 接线守卫（B8）', () => {
       }
     }
   });
+
+  it('分章候选负载不走裸 JSON.parse（issue #256）', async () => {
+    for (const path of ['src/services/split-review.ts', 'src/hooks/use-proposal.ts']) {
+      const source = await readSource(path);
+      const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+      expect(code, path).not.toMatch(/JSON\.parse\(/);
+      expect(code, path).toContain('parseChapterDrafts(');
+    }
+  });
 });

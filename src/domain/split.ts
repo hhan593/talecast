@@ -71,6 +71,34 @@ export function toChapterDrafts(chapters: readonly ChapterDraft[]): ChapterDraft
 }
 
 /**
+ * 解析落库的候选负载（payloadJson / previousJson，issue #256）：
+ * 与同仓其它 JSON 字段读取同口径——脏值不抛异常，逐项校验字段类型后返回 null 由调用方给 Result。
+ */
+export function parseChapterDrafts(json: string): ChapterDraft[] | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(parsed)) return null;
+  const drafts: ChapterDraft[] = [];
+  for (const item of parsed) {
+    if (typeof item !== 'object' || item === null) return null;
+    const { title, startOffset, endOffset, headingLine } = item as Record<string, unknown>;
+    if (typeof title !== 'string') return null;
+    if (typeof startOffset !== 'number' || !Number.isFinite(startOffset)) return null;
+    if (typeof endOffset !== 'number' || !Number.isFinite(endOffset)) return null;
+    // 助手生成的候选只写 title/startOffset/endOffset（无 headingLine），缺省归 null 保持结构统一
+    if (headingLine !== undefined && headingLine !== null && (typeof headingLine !== 'number' || !Number.isFinite(headingLine))) {
+      return null;
+    }
+    drafts.push({ title, startOffset, endOffset, headingLine: headingLine ?? null });
+  }
+  return drafts;
+}
+
+/**
  * 由标题命中构建章节草案：首个标题前的非空文字归入"前言"，末章收尾到全文末尾。
  * 无命中时整本作为单章（用户可在审阅后人工调整或重新分章）。
  */
