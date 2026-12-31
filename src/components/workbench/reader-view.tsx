@@ -934,6 +934,8 @@ export function ReaderView(props: ReaderViewProps) {
           <View className={`flex-1 flex-row items-center gap-2 rounded-xl px-3 ${theme.bg}`}>
             <Ionicons name="sunny-outline" size={15} color={theme.mutedHex} />
             <ReaderSlider
+              accessibilityLabel={t('reader.a11yBrightness')}
+              step={5}
               value={Math.round(props.brightness * 100)}
               max={100}
               trackColor={theme.mutedHex}
@@ -1381,6 +1383,7 @@ export function ReaderView(props: ReaderViewProps) {
           <Text className={`text-[10px] ${theme.muted}`}>{t('reader.play')}</Text>
           {/* 收听进度条（A11）：按章内字符偏移拖动，松手定位到段内位置 */}
           <ReaderSlider
+            accessibilityLabel={t('reader.a11yProgress')}
             /* issue #222：value 必须是「章内相对偏移」——progressValue 是全书绝对偏移，
                直接当 value 会让 第 2 章起 恒大于 max（滑块最右/一点就 seek） */
             value={
@@ -1846,6 +1849,7 @@ export function ReaderView(props: ReaderViewProps) {
               <Text className={`text-[11px] ${theme.text}`}>{t('reader.prevChapter')}</Text>
             </Pressable>
             <ReaderSlider
+              accessibilityLabel={t('reader.a11yChapter')}
               value={props.chapterIndex}
               max={Math.max(props.chapterCount - 1, 0)}
               trackColor={theme.mutedHex}

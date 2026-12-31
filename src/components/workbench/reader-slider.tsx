@@ -19,6 +19,10 @@ interface ReaderSliderProps {
   thumbColor: string;
   /** 触控条高度（默认 36；收听进度条放大触控区） */
   height?: number;
+  /** 无障碍朗读名（issue #278）：读屏聚焦时播报「这是什么滑块」 */
+  accessibilityLabel?: string;
+  /** 读屏单步调整量（issue #278）：默认 max/20，至少 1 */
+  step?: number;
   /** 拖动中（含按下）实时位置 */
   onPreview(index: number): void;
   /** 松手提交跳转 */
@@ -84,11 +88,30 @@ export function ReaderSlider(props: ReaderSliderProps) {
   const activeIndex = dragging ? dragIndex : props.value;
   const ratio = props.max <= 0 ? 0 : Math.min(Math.max(activeIndex / props.max, 0), 1);
 
+  // 读屏单步调整（issue #278）：按 step 夹紧后在 [0, max] 内移动，再走与手势松手同一条提交路径
+  const step = Math.max(1, props.step ?? Math.round(props.max / 20));
+  const commitByStep = (direction: 1 | -1) => {
+    if (props.max <= 0) return;
+    const next = Math.min(Math.max(activeIndex + direction * step, 0), props.max);
+    if (next === activeIndex) return;
+    props.onPreview(next);
+    props.onCommit(next);
+  };
+
   return (
     <View
       style={[styles.trackWrap, props.height !== undefined ? { height: props.height } : null]}
       hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
       onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+      accessibilityRole="adjustable"
+      accessibilityLabel={props.accessibilityLabel}
+      accessibilityValue={{ min: 0, max: Math.max(props.max, 0), now: activeIndex }}
+      accessibilityState={{ disabled: props.max <= 0 }}
+      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+      onAccessibilityAction={(event) => {
+        if (event.nativeEvent.actionName === 'increment') commitByStep(1);
+        else if (event.nativeEvent.actionName === 'decrement') commitByStep(-1);
+      }}
       {...responderProps}
     >
       <View style={[styles.track, { backgroundColor: props.trackColor }]} />
