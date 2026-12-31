@@ -481,4 +481,13 @@ describe('组合根与 UI 接线守卫（B8）', () => {
     const errors = await readSource('src/domain/errors.ts');
     expect(errors).toContain('importBackupFailed:');
   });
+
+  it('音色选择弹层关闭时必须清空搜索词（issue #300）', async () => {
+    const sheet = await readSource('src/components/voice-picker-sheet.tsx');
+    expect(sheet).toMatch(/const close = \(\) => \{[\s\S]{0,120}?setQuery\(''\);[\s\S]{0,40}?props\.onClose\(\);/);
+    // 关闭入口（背景/关闭按钮/选中/系统返回）统一走 close，不得再直接 props.onClose()
+    expect(sheet).not.toMatch(/onRequestClose=\{props\.onClose\}/);
+    expect((sheet.match(/onPress=\{close\}/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    expect(sheet).toMatch(/props\.onSelect\(item\);\s*close\(\);/);
+  });
 });
