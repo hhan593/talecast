@@ -514,3 +514,56 @@ describe('工程删除服务', () => {
     if (!second.ok) expect(second.error.code).toBe('not_found');
   });
 });
+
+describe('分章候选负载损坏（issue #256）', () => {
+  it('payloadJson 非合法 JSON 时采用返回 storage 且不写目录', async () => {
+    const s = setup();
+    const bytes = await loadSample();
+    await s.importService.importSource({ commandId: 'c-import', projectId: 'p1', fileName: 'n.txt', bytes });
+    // 先走正常流程落一个候选，再把负载改成坏 JSON（模拟版本升级/写入中断留下的脏行）
+    const proposed = await s.splitReview.proposeResplit({ commandId: 'c-prop', projectId: 'p1' });
+    expect(proposed.ok).toBe(true);
+    if (!proposed.ok) return;
+    const row = s.proposals.rows.find((r) => r.id === proposed.value.proposalId)!;
+    row.payloadJson = '{oops';
+    const result = await s.splitReview.adoptProposal({
+      commandId: 'c-adopt',
+      projectId: 'p1',
+      proposalId: proposed.value.proposalId,
+      expectedRevision: s.project.revision,
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.code).toBe('storage');
+    expect(result.error.message).toContain('候选数据');
+    expect(s.library.calls.filter((c) => c.startsWith('replaceChapters'))).toHaveLength(0);
+  });
+
+  it('previousJson 非合法 JSON 时撤销返回 storage 且不写目录', async () => {
+    const s = setup();
+    const bytes = await loadSample();
+    await s.importService.importSource({ commandId: 'c-import', projectId: 'p1', fileName: 'n.txt', bytes });
+    const proposed = await s.splitReview.proposeResplit({ commandId: 'c-prop', projectId: 'p1' });
+    expect(proposed.ok).toBe(true);
+    if (!proposed.ok) return;
+    const adopted = await s.splitReview.adoptProposal({
+      commandId: 'c-adopt',
+      projectId: 'p1',
+      proposalId: proposed.value.proposalId,
+      expectedRevision: s.project.revision,
+    });
+    expect(adopted.ok).toBe(true);
+    const row = s.proposals.rows.find((r) => r.id === proposed.value.proposalId)!;
+    row.previousJson = '{"not":"array"}';
+    const undone = await s.splitReview.undoAdopt({
+      commandId: 'c-undo',
+      projectId: 'p1',
+      proposalId: proposed.value.proposalId,
+      expectedRevision: s.project.revision,
+    });
+    expect(undone.ok).toBe(false);
+    if (undone.ok) return;
+    expect(undone.error.code).toBe('storage');
+    expect(s.library.calls.filter((c) => c.startsWith('replaceChapters'))).toHaveLength(1); // 仅采用那次
+  });
+});

@@ -2,8 +2,8 @@ import {
   assertAdoptable,
   assertUndoable,
   buildInitialChapterDrafts,
+  parseChapterDrafts,
   toChapterDrafts,
-  type ChapterDraft,
 } from '@/domain/split';
 import { resolveIdempotent, type Command } from '@/domain/commands';
 import type {
@@ -87,7 +87,9 @@ export function createSplitReviewService(deps: SplitReviewDeps) {
         const guardError = assertAdoptable(proposal.status, project.revision, command.expectedRevision);
         if (guardError) return errError(guardError);
 
-        const drafts = JSON.parse(proposal.payloadJson) as ChapterDraft[];
+        // issue #256：落库负载可能损坏——不能抛异常（服务层契约是一律返回 Result）
+        const drafts = parseChapterDrafts(proposal.payloadJson);
+        if (!drafts) return errError('proposalCorrupt');
         // 撤销语义：回到"采用时点"的目录（采用与提出候选之间的编辑也被保留）
         const previousAtAdopt = toChapterDrafts(await deps.libraryRepository.listChapters(command.projectId));
         await deps.splitProposalRepository.setPreviousJson(command.proposalId, JSON.stringify(previousAtAdopt));
@@ -121,7 +123,8 @@ export function createSplitReviewService(deps: SplitReviewDeps) {
         const guardError = assertUndoable(proposal.status, project.revision, command.expectedRevision);
         if (guardError) return errError(guardError);
 
-        const previous = JSON.parse(proposal.previousJson) as ChapterDraft[];
+        const previous = parseChapterDrafts(proposal.previousJson);
+        if (!previous) return errError('proposalCorrupt');
         await deps.libraryRepository.replaceChapters(
           command.projectId,
           proposal.sourceId,

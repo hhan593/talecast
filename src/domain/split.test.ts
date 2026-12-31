@@ -5,6 +5,7 @@ import {
   assertUndoable,
   buildInitialChapterDrafts,
   detectChapterHeadingsInText,
+  parseChapterDrafts,
   splitPreviewSlice } from './split';
 
 describe('detectChapterHeadingsInText', () => {
@@ -112,5 +113,34 @@ describe('采用/撤销守卫', () => {
     expect(assertUndoable('adopted', base.currentRevision, base.expectedRevision)).toBeNull();
     expect(assertUndoable('pending', base.currentRevision, base.expectedRevision)).toBe('proposalNotAdopted');
     expect(assertUndoable('withdrawn', base.currentRevision, base.expectedRevision)).toBe('proposalNotAdopted');
+  });
+});
+
+describe('parseChapterDrafts（落库负载安全解析，issue #256）', () => {
+  it('合法负载原样还原四字段', () => {
+    const drafts = [
+      { title: '第一章 重逢', startOffset: 0, endOffset: 100, headingLine: 0 },
+      { title: '第二章 别离', startOffset: 100, endOffset: 200, headingLine: null },
+    ];
+    expect(parseChapterDrafts(JSON.stringify(drafts))).toEqual(drafts);
+  });
+
+  it('坏 JSON / 非数组返回 null，不抛异常', () => {
+    expect(parseChapterDrafts('')).toBeNull();
+    expect(parseChapterDrafts('{oops')).toBeNull();
+    expect(parseChapterDrafts('{"title":"x"}')).toBeNull();
+    expect(parseChapterDrafts('null')).toBeNull();
+  });
+
+  it('助手候选缺 headingLine：缺省归 null（助手 payload 只写三字段）', () => {
+    const parsed = parseChapterDrafts(JSON.stringify([{ title: '上', startOffset: 0, endOffset: 10 }]));
+    expect(parsed).toEqual([{ title: '上', startOffset: 0, endOffset: 10, headingLine: null }]);
+  });
+
+  it('字段类型不对的条目整体判坏', () => {
+    expect(parseChapterDrafts('[null]')).toBeNull();
+    expect(parseChapterDrafts(JSON.stringify([{ title: 1, startOffset: 0, endOffset: 1, headingLine: null }]))).toBeNull();
+    expect(parseChapterDrafts(JSON.stringify([{ title: 'a', startOffset: '0', endOffset: 1, headingLine: null }]))).toBeNull();
+    expect(parseChapterDrafts(JSON.stringify([{ title: 'a', startOffset: 0, endOffset: 1, headingLine: '0' }]))).toBeNull();
   });
 });
