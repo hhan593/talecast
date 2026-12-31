@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { inlineColor } from '@/domain/palette';
 import { router, useFocusEffect } from 'expo-router';
 import Constants from 'expo-constants';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -40,7 +41,8 @@ export default function BookshelfScreen() {
   // 左侧抽屉（issue #62）：入口与展开/收起交互先落地，面板内容后续再定
   const [menuOpen, setMenuOpen] = useState(false);
   const colorScheme = useColorScheme();
-  const menuIconColor = colorScheme === 'dark' ? '#EAE3D5' : '#2C2822';
+  const menuIconColor = inlineColor('ink', colorScheme);
+  const placeholderColor = inlineColor('muted', colorScheme);
 
   // issue #236：书架 Tab 不卸载（detachInactiveScreens:false），从书详情返回后
   // 列表顺序/标签需回读，否则停在进入应用时的旧值（与设置页 #234 同口径）
@@ -193,7 +195,7 @@ export default function BookshelfScreen() {
         value={searchQuery}
         onChangeText={setSearchQuery}
         placeholder={t('shelf.searchPlaceholder')}
-        placeholderTextColor="#8C8272"
+        placeholderTextColor={placeholderColor}
         clearButtonMode="while-editing"
       />
 

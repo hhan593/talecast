@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { FlatList, Pressable, Text, TextInput, useColorScheme, View } from 'react-native';
 
 import { parseBookSourceRule, type ParsedBookSource } from '@/domain/source-rules';
+import { inlineColor } from '@/domain/palette';
 import { useI18n } from '@/hooks/use-i18n';
 
 /**
@@ -18,7 +19,8 @@ export default function BookSourceScreen() {
   const [result, setResult] = useState<ParsedBookSource[] | null>(null);
   const [invalid, setInvalid] = useState(false);
   const colorScheme = useColorScheme();
-  const inkColor = colorScheme === 'dark' ? '#EAE3D5' : '#2C2822';
+  const inkColor = inlineColor('ink', colorScheme);
+  const placeholderColor = inlineColor('muted', colorScheme);
 
   const analyze = () => {
     const parsed = parseBookSourceRule(json);
@@ -51,7 +53,7 @@ export default function BookSourceScreen() {
           setInvalid(false);
         }}
         placeholder={t('bookSource.placeholder')}
-        placeholderTextColor="#8C8272"
+        placeholderTextColor={placeholderColor}
         autoCapitalize="none"
         autoCorrect={false}
         multiline

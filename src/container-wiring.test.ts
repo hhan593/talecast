@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -158,5 +159,32 @@ describe('组合根与 UI 接线守卫（B8）', () => {
     const detail = await readSource('app/project/[id]/characters/[characterId].tsx');
     expect(detail).toMatch(/characters\.remove\(character\.id\)\.then\(\(result\) => \{[\s\S]{0,80}?if \(result\?\.ok\) router\.back\(\)/);
     expect(detail).not.toContain('characters.remove(character.id).then(() => router.back())');
+  });
+
+  it('内联颜色不得硬编码浅色十六进制，必须经 palette.inlineColor 随明暗取色（issue #264）', async () => {
+    const literal = /#(?:B5442D|D4633F|8C8272|9C917E|EAE3D5|2C2822)\b/;
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const full = join(dir, name);
+        if (statSync(full).isDirectory()) walk(full);
+        else if (/\.tsx$/.test(name)) files.push(full);
+      }
+    };
+    walk(join(root, 'app'));
+    walk(join(root, 'src/components'));
+    expect(files.length).toBeGreaterThan(10);
+    const offenders: string[] = [];
+    for (const file of files) {
+      const code = readFileSync(file, 'utf-8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+      if (literal.test(code)) offenders.push(file.replace(root, '').replace(/\\/g, '/'));
+    }
+    expect(offenders).toEqual([]);
+    // placeholderTextColor 必须是取色结果，不能再是字符串字面量
+    const placeholder = /placeholderTextColor=\"#/;
+    for (const file of files) {
+      const source = readFileSync(file, 'utf-8');
+      expect(source, file).not.toMatch(placeholder);
+    }
   });
 });

@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
 import { useColorScheme } from 'react-native';
 
+import { inlineColor } from '@/domain/palette';
 import { useI18n } from '@/hooks/use-i18n';
 
 export default function TabsLayout() {
@@ -14,7 +15,7 @@ export default function TabsLayout() {
       screenOptions={{
         headerShown: false,
         // 朱砂品牌色（issue #133）：替换 Tailwind indigo 默认——墨纸体系的色温一致性
-        tabBarActiveTintColor: colorScheme === 'dark' ? '#D4633F' : '#B5442D',
+        tabBarActiveTintColor: inlineColor('accent', colorScheme),
         // Workaround for Android new-arch: detached inactive screens break
         // touch delivery to the visible screen after navigation. The prop is
         // forwarded to react-native-screens but missing from the option types.
