@@ -8,6 +8,8 @@ import type { BookSearchResult } from '@/services/search';
 export function useBookSearch(projectId: string) {
   const services = useServices();
   const [results, setResults] = useState<BookSearchResult[] | null>(null);
+  /** issue #260：命中超过上限被截断 → UI 提示「还有更多」（与 results 同生同灭） */
+  const [truncated, setTruncated] = useState(false);
   /** 产生当前 results 的查询词（issue #216）：点击高亮长度/空态文案用它，而不是输入框现值 */
   const [searchedQuery, setSearchedQuery] = useState('');
   const [busy, setBusy] = useState(false);
@@ -29,9 +31,11 @@ export function useBookSearch(projectId: string) {
         if (!result.ok) {
           setError(result.error.message);
           setResults(null);
+          setTruncated(false);
           return;
         }
-        setResults(result.value);
+        setResults(result.value.hits);
+        setTruncated(result.value.truncated);
       } finally {
         if (guardRef.current.isCurrent(token)) setBusy(false);
       }
@@ -43,10 +47,11 @@ export function useBookSearch(projectId: string) {
     // issue #240：作废在途请求，避免清空后旧结果又被写回来
     guardRef.current.invalidate();
     setResults(null);
+    setTruncated(false);
     setError(null);
     setSearchedQuery('');
     setBusy(false);
   }, []);
 
-  return { results, searchedQuery, busy, error, search, clear };
+  return { results, truncated, searchedQuery, busy, error, search, clear };
 }

@@ -20,22 +20,31 @@ function normalize(s: string): string {
   return s.toLowerCase();
 }
 
-/** 在全文中扫描 query 的所有出现位置（确定性） */
-export function findHitOffsets(text: string, query: string): number[] {
-  if (query.length === 0) return [];
+/**
+ * 扫描命中偏移 + 是否还有更多（issue #260）：到达上限后再探一次，
+ * 区分「正好 100 条」与「被截断」——UI 据此给「还有更多」提示，不再静默截断。
+ */
+export function collectHitOffsets(text: string, query: string): { offsets: number[]; truncated: boolean } {
+  if (query.length === 0) return { offsets: [], truncated: false };
   const haystack = normalize(text);
   const needle = normalize(query);
-  if (needle.length === 0) return [];
+  if (needle.length === 0) return { offsets: [], truncated: false };
   const offsets: number[] = [];
   let cursor = 0;
   for (;;) {
     const found = haystack.indexOf(needle, cursor);
-    if (found === -1) break;
+    if (found === -1) return { offsets, truncated: false };
     offsets.push(found);
     cursor = found + needle.length;
-    if (offsets.length >= SEARCH_RESULT_LIMIT) break;
+    if (offsets.length >= SEARCH_RESULT_LIMIT) {
+      return { offsets, truncated: haystack.indexOf(needle, cursor) !== -1 };
+    }
   }
-  return offsets;
+}
+
+/** 在全文中扫描 query 的所有出现位置（确定性） */
+export function findHitOffsets(text: string, query: string): number[] {
+  return collectHitOffsets(text, query).offsets;
 }
 
 export interface SearchHitInput {
@@ -52,8 +61,18 @@ export function searchBook(
   query: string,
   chapters: SearchHitInput[],
 ): (SearchHit & SearchHitInput)[] {
+  return searchBookWithMeta(text, query, chapters).hits;
+}
+
+/** 带截断标记的全文扫描（issue #260）：服务层把 truncated 透到 UI 给提示 */
+export function searchBookWithMeta(
+  text: string,
+  query: string,
+  chapters: SearchHitInput[],
+): { hits: (SearchHit & SearchHitInput)[]; truncated: boolean } {
+  const { offsets, truncated } = collectHitOffsets(text, query);
   const hits: (SearchHit & SearchHitInput)[] = [];
-  for (const offset of findHitOffsets(text, query)) {
+  for (const offset of offsets) {
     const chapter =
       chapters.find((c) => offset >= c.startOffset && offset < c.endOffset) ??
       chapters[chapters.length - 1];
@@ -69,5 +88,5 @@ export function searchBook(
       excerpt: (from > 0 ? '…' : '') + text.slice(from, to) + (to < text.length ? '…' : ''),
     });
   }
-  return hits;
+  return { hits, truncated };
 }

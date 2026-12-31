@@ -1293,6 +1293,12 @@ export default function ProjectWorkbenchScreen() {
               {t('workbench.searchEmpty', { query: bookSearch.searchedQuery })}
             </Text>
           ) : null}
+          {/* issue #260：命中超过上限被截断必须告知，不能让用户以为全书只有 100 处命中 */}
+          {bookSearch.truncated ? (
+            <Text className="mt-2 text-xs text-muted dark:text-muted-night">
+              {t('workbench.searchTruncated')}
+            </Text>
+          ) : null}
           <FlatList
             className="mt-3"
             data={bookSearch.results ?? []}
