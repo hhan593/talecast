@@ -160,6 +160,20 @@ export function useGeneration(projectId: string) {
 
   /** 音色试听（issue #132）：不依赖绑定直接合成样例，播完自动清预览态供波形动画复位 */
   const [previewingVoiceId, setPreviewingVoiceId] = useState<string | null>(null);
+  // issue #306：试听态必须持续到播放结束——playStandalone 返回时只是起播，不再用 .finally 立即清除
+  useEffect(() => {
+    if (previewingVoiceId === null) return;
+    const unsubscribe = services.playback.subscribe((state) => {
+      const ended = state.status === 'done' || state.status === 'idle';
+      const chapterPlayback =
+        state.projectId !== null && (state.status === 'playing' || state.status === 'waiting');
+      if (ended || chapterPlayback) {
+        setPreviewingVoiceId((current) => (current === previewingVoiceId ? null : current));
+      }
+    });
+    return unsubscribe;
+  }, [previewingVoiceId, services]);
+
   const previewVoice = useCallback(
     (voiceId: string, meta?: { title?: string; artist?: string }) =>
       runGuarded(async () => {
@@ -170,11 +184,16 @@ export function useGeneration(projectId: string) {
           const played = await services.playback.playStandalone(result.value.filePath, meta);
           if (!played.ok) {
             setError(played.error.message);
+            // issue #306：起播失败立即复位试听态（此时不会有播放结束的回调）
+            setPreviewingVoiceId((current) => (current === voiceId ? null : current));
             return played;
           }
+          return result;
         }
+        // issue #306：合成失败也没有播放链，立即复位
+        setPreviewingVoiceId((current) => (current === voiceId ? null : current));
         return result;
-      }).finally(() => setPreviewingVoiceId((current) => (current === voiceId ? null : current))),
+      }),
     [runGuarded, services],
   );
 
