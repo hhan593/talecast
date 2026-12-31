@@ -1205,7 +1205,7 @@ export function ReaderView(props: ReaderViewProps) {
               accessibilityRole="button"
               accessibilityState={{ selected: active }}
               className={`flex-row items-center rounded-lg px-3 py-2.5 ${
-                active ? 'bg-accent-soft dark:bg-accent-nightsoft' : ''
+                active ? theme.highlightBg : ''
               }`}
               onPress={() => {
                 hapticLight();
@@ -1213,16 +1213,17 @@ export function ReaderView(props: ReaderViewProps) {
                 if (!active) props.onSeekCatalogChapter(index);
               }}
             >
-              <Text className={`mr-3 w-7 text-xs ${active ? 'text-accent dark:text-accent-night' : 'text-faint'}`}>
+              {/* issue #238：目录行按阅读主题 token 着色，不再用跟随系统明暗的 dark: 类名 */}
+              <Text className={`mr-3 w-7 text-xs ${active ? theme.accent : theme.muted}`}>
                 {index + 1}
               </Text>
               <Text
-                className={`flex-1 text-sm ${active ? 'font-semibold text-accent dark:text-accent-night' : 'text-ink dark:text-ink-night'}`}
+                className={`flex-1 text-sm ${active ? `font-semibold ${theme.accent}` : theme.text}`}
                 numberOfLines={1}
               >
                 {chapter.title}
               </Text>
-              {active ? <Ionicons name="checkmark" size={14} color="#B5442D" /> : null}
+              {active ? <Ionicons name="checkmark" size={14} color={theme.actionHex} /> : null}
             </Pressable>
           );
         })}
@@ -1314,9 +1315,9 @@ export function ReaderView(props: ReaderViewProps) {
             <Text className={`text-[11px] ${theme.actionText}`}>{t('reader.pause')}</Text>
           </Pressable>
         ) : waitingHere ? (
-          <View className="flex-row items-center gap-1.5 rounded-xl px-4 py-2 bg-raised dark:bg-raised-night">
+          <View className={`flex-row items-center gap-1.5 rounded-xl px-4 py-2 ${theme.bg}`}>
             <Ionicons name="hourglass-outline" size={14} color={theme.mutedHex} />
-            <Text className="text-[11px] text-muted dark:text-muted-night">{waitingLabel}</Text>
+            <Text className={`text-[11px] ${theme.muted}`}>{waitingLabel}</Text>
           </View>
         ) : pausedHere ? (
           <Pressable
@@ -1410,7 +1411,7 @@ export function ReaderView(props: ReaderViewProps) {
       {/* 旁白音色（issue #124）：即选即绑，绑定 revision 变化 → 重新生成本章自动用新音色 */}
       <Pressable
         accessibilityRole="button"
-        className="mt-2 flex-row items-center justify-between rounded-xl bg-raised px-3 py-2.5 dark:bg-card-night"
+        className={`mt-2 flex-row items-center justify-between rounded-xl px-3 py-2.5 ${theme.bg}`}
         onPress={() => setVoicePickerOpen(true)}
       >
         <Text className="text-xs text-muted">{t('reader.narratorVoice')}</Text>
