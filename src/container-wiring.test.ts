@@ -529,4 +529,9 @@ describe('组合根与 UI 接线守卫（B8）', () => {
     const i18n = await readSource('src/hooks/use-i18n.ts');
     expect(i18n).toMatch(/\.getSetting\('app-language'\)[\s\S]{0,420}?\.catch\(\(\) => undefined\);/);
   });
+
+  it('useProposal.reload 必须 catch 仓储抛错并落错误态（issue #310）', async () => {
+    const hook = await readSource('src/hooks/use-proposal.ts');
+    expect(hook).toMatch(/const reload = useCallback\(async \(\) => \{\s*try \{[\s\S]{0,420}?\} catch \(error\) \{[\s\S]{0,160}?setError\(errorMessage\(error\)\);/);
+  });
 });
