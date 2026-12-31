@@ -291,4 +291,23 @@ describe('组合根与 UI 接线守卫（B8）', () => {
     const toasts = workbench.match(/<Toast message=\{toastMsg\}/g) ?? [];
     expect(toasts.length).toBe(3);
   });
+
+  it('阅读器滑块必须有无障碍语义与三处 label（issue #278）', async () => {
+    const slider = await readSource('src/components/workbench/reader-slider.tsx');
+    expect(slider).toContain('accessibilityRole="adjustable"');
+    expect(slider).toContain('accessibilityValue={{ min: 0, max: Math.max(props.max, 0), now: activeIndex }}');
+    expect(slider).toContain('accessibilityState={{ disabled: props.max <= 0 }}');
+    expect(slider).toContain("accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}");
+    expect(slider).toContain("onAccessibilityAction={(event) => {");
+    expect(slider).toMatch(/actionName === 'increment'\)\s*commitByStep\(1\)/);
+    expect(slider).toMatch(/actionName === 'decrement'\)\s*commitByStep\(-1\)/);
+    expect(slider).toContain('commitByStep');
+    // 三处调用点（亮度 / 段进度 / 章节导航）都必须传 accessibilityLabel
+    const view = await readSource('src/components/workbench/reader-view.tsx');
+    const labelled = view.match(/<ReaderSlider\s+accessibilityLabel=\{t\('/g) ?? [];
+    expect(labelled.length).toBe(3);
+    expect(view).toContain("reader.a11yBrightness");
+    expect(view).toContain("reader.a11yChapter");
+    expect(view).toContain("reader.a11yProgress");
+  });
 });
