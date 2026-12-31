@@ -517,4 +517,16 @@ describe('组合根与 UI 接线守卫（B8）', () => {
     // 反向：不得再在 playStandalone 返回后立刻 .finally 清预览态
     expect(hook).not.toMatch(/playStandalone\([\s\S]{0,400}?\}\)\.finally\(\(\) => setPreviewingVoiceId/);
   });
+
+  it('设置页读取/写入/语言切换失败必须可见且回滚，i18n 初始化不泄漏拒绝（issue #308）', async () => {
+    const settings = await readSource('app/(tabs)/settings.tsx');
+    // reload catch + toggle 回滚 + 语言切换
+    expect(settings).toMatch(/const reload = useCallback\(async \(\) => \{\s*try \{/);
+    expect(settings).toMatch(/void services\.settings\.setSetting\(key, next \? 'on' : 'off'\)\.catch\(\(error: unknown\) => \{[\s\S]{0,120}?setter\(!next\);/);
+    expect(settings).toContain('void changeLanguage(lang)');
+    expect(settings).toContain('.then(() => setAppLanguage(lang))');
+    expect((settings.match(/setLoadError\(errorMessage\(error\)\)/g) ?? []).length).toBe(3);
+    const i18n = await readSource('src/hooks/use-i18n.ts');
+    expect(i18n).toMatch(/\.getSetting\('app-language'\)[\s\S]{0,420}?\.catch\(\(\) => undefined\);/);
+  });
 });

@@ -23,13 +23,17 @@ export function useI18n() {
 
   useEffect(() => {
     const unsubscribe = subscribeLocale(setLocaleState);
-    void services.settings.getSetting('app-language').then((saved) => {
-      // system 分支统一走 resolveLocale（与 i18n 测试同源，issue #41）
-      const resolved = resolveLocale(saved === 'zh' || saved === 'en' ? saved : 'system');
-      setLocale(resolved);
-      // setLocale 在值相同时早退不发通知，这里直接同步本地 state
-      setLocaleState(resolved);
-    });
+    void services.settings
+      .getSetting('app-language')
+      .then((saved) => {
+        // system 分支统一走 resolveLocale（与 i18n 测试同源，issue #41）
+        const resolved = resolveLocale(saved === 'zh' || saved === 'en' ? saved : 'system');
+        setLocale(resolved);
+        // setLocale 在值相同时早退不发通知，这里直接同步本地 state
+        setLocaleState(resolved);
+      })
+      // issue #308：读取语言设置失败保持默认语言，不能从 effect 泄漏未处理拒绝
+      .catch(() => undefined);
     return unsubscribe;
   }, [services]);
 
