@@ -81,9 +81,10 @@ export function useCharacters(projectId: string) {
         const result = await services.characters.confirmCharacter({ commandId: services.newCommandId(), characterId });
         if (!result.ok) {
           setError(result.error.message);
-          return;
+          return result; // issue #280：透出 Result——「确认并绑定」第二步据此门控，否则失败仍会去绑定
         }
         await refresh();
+        return result;
       }),
     [refresh, run, services],
   );
@@ -147,9 +148,10 @@ export function useCharacters(projectId: string) {
         });
         if (!result.ok) {
           setError(result.error.message);
-          return; // 失败不刷新：refresh 会把刚写的错误擦掉（未确认角色点音色「没反应」的根因）
+          return result; // 失败不刷新：refresh 会把刚写的错误擦掉（未确认角色点音色「没反应」的根因）；issue #280：透出 Result
         }
         await refresh();
+        return result;
       }),
     [projectId, refresh, run, services],
   );
