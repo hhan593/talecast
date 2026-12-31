@@ -490,4 +490,9 @@ describe('组合根与 UI 接线守卫（B8）', () => {
     expect((sheet.match(/onPress=\{close\}/g) ?? []).length).toBeGreaterThanOrEqual(2);
     expect(sheet).toMatch(/props\.onSelect\(item\);\s*close\(\);/);
   });
+
+  it('审阅页正文预览 effect 必须 catch 源读取异常（issue #302）', async () => {
+    const review = await readSource('app/project/[id]/review.tsx');
+    expect(review).toMatch(/void \(async \(\) => \{\s*try \{\s*const chapters = await services\.libraryQuery\.listChapters\(projectId\);[\s\S]{0,900}?\} catch \{/);
+  });
 });
