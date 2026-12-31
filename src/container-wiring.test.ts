@@ -138,4 +138,16 @@ describe('组合根与 UI 接线守卫（B8）', () => {
       expect(page, path).toContain('<Toast message={toastMsg}');
     }
   });
+
+  it('全文搜索截断必须透到 UI 提示（issue #260）', async () => {
+    const service = await readSource('src/services/search.ts');
+    expect(service).toContain('searchBookWithMeta(');
+    expect(service).toMatch(/return ok\(\{[\s\S]*?truncated,/);
+    const hook = await readSource('src/hooks/use-book-search.ts');
+    expect(hook).toContain('setTruncated(result.value.truncated)');
+    expect(hook).toContain('setTruncated(false)');
+    const workbench = await readSource('app/project/[id]/index.tsx');
+    expect(workbench).toContain("t('workbench.searchTruncated')");
+    expect(workbench).toMatch(/bookSearch\.truncated \?/);
+  });
 });

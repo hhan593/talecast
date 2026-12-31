@@ -1,4 +1,4 @@
-import { searchBook } from '@/domain/search';
+import { searchBookWithMeta } from '@/domain/search';
 import type { LibraryRepository, SourceFileStore } from '@/domain/ports';
 import { errError, ok, type Result } from '@/domain/result';
 
@@ -18,18 +18,24 @@ export interface BookSearchResult {
   excerpt: string;
 }
 
+/** 搜索结果页（issue #260）：truncated = 命中超过上限被截断，UI 需提示「还有更多」 */
+export interface BookSearchPage {
+  hits: BookSearchResult[];
+  truncated: boolean;
+}
+
 export function createSearchService(deps: SearchDeps) {
   return {
     async searchBook(
       projectId: string,
       query: string,
-    ): Promise<Result<BookSearchResult[]>> {
+    ): Promise<Result<BookSearchPage>> {
       const source = await deps.libraryRepository.getSource(projectId);
       if (!source) return errError('noSource');
       if (query.trim().length === 0) return errError('queryEmpty');
       const text = await deps.sourceFileStore.readDecodedText(source.textSha256);
       const chapters = await deps.libraryRepository.listChapters(projectId);
-      const hits = searchBook(
+      const { hits, truncated } = searchBookWithMeta(
         text,
         query.trim(),
         chapters.map((c) => ({
@@ -39,14 +45,15 @@ export function createSearchService(deps: SearchDeps) {
           endOffset: c.endOffset,
         })),
       );
-      return ok(
-        hits.map((hit) => ({
+      return ok({
+        hits: hits.map((hit) => ({
           chapterId: hit.chapterId,
           chapterTitle: hit.chapterTitle,
           charOffset: hit.charOffset,
           excerpt: hit.excerpt,
         })),
-      );
+        truncated,
+      });
     },
   };
 }
