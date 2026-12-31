@@ -459,4 +459,12 @@ describe('组合根与 UI 接线守卫（B8）', () => {
     const assistant = await readSource('src/hooks/use-assistant.ts');
     expect(assistant).toMatch(/catch \(error\) \{[\s\S]{0,200}?setError\(message\);\s*return err\('unknown', message\);/);
   });
+
+  it('助手会话加载（reloadLatest / loadEarlier）必须 catch 并落错误态（issue #294）', async () => {
+    const assistant = await readSource('src/hooks/use-assistant.ts');
+    // send + reloadLatest + loadEarlier 三处 catch
+    expect((assistant.match(/catch \(error\) \{/g) ?? []).length).toBe(3);
+    expect(assistant).toMatch(/const reloadLatest = useCallback\(async \(\) => \{\s*try \{[\s\S]{0,200}?\} catch \(error\) \{[\s\S]{0,140}?setError\(errorMessage\(error\)\);/);
+    expect(assistant).toMatch(/const loadEarlier = useCallback\(async \(\) => \{[\s\S]{0,200}?try \{[\s\S]{0,420}?\} catch \(error\) \{[\s\S]{0,140}?setError\(errorMessage\(error\)\);/);
+  });
 });

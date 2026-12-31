@@ -18,9 +18,14 @@ export function useAssistant(projectId: string) {
   const PAGE_SIZE = 20;
 
   const reloadLatest = useCallback(async () => {
-    const list = await services.assistant.listMessages(projectId, { limit: PAGE_SIZE });
-    setMessages(list);
-    setOldestOrdinal(list.length > 0 ? list[0].ordinal : null);
+    try {
+      const list = await services.assistant.listMessages(projectId, { limit: PAGE_SIZE });
+      setMessages(list);
+      setOldestOrdinal(list.length > 0 ? list[0].ordinal : null);
+    } catch (error) {
+      // issue #294：会话加载失败不能从 void reloadLatest() 泄漏为未处理拒绝且界面空白无提示
+      setError(errorMessage(error));
+    }
   }, [projectId, services]);
 
   useEffect(() => {
@@ -29,16 +34,21 @@ export function useAssistant(projectId: string) {
 
   const loadEarlier = useCallback(async () => {
     if (messages === null || oldestOrdinal === null || oldestOrdinal === 0) return;
-    const earlier = await services.assistant.listMessages(projectId, {
-      limit: PAGE_SIZE,
-      beforeOrdinal: oldestOrdinal,
-    });
-    if (earlier.length === 0) {
-      setOldestOrdinal(0);
-      return;
+    try {
+      const earlier = await services.assistant.listMessages(projectId, {
+        limit: PAGE_SIZE,
+        beforeOrdinal: oldestOrdinal,
+      });
+      if (earlier.length === 0) {
+        setOldestOrdinal(0);
+        return;
+      }
+      setMessages([...earlier, ...messages]);
+      setOldestOrdinal(earlier[0].ordinal);
+    } catch (error) {
+      // issue #294：加载更早消息失败也要落错误态，不能只靠列表空态
+      setError(errorMessage(error));
     }
-    setMessages([...earlier, ...messages]);
-    setOldestOrdinal(earlier[0].ordinal);
   }, [messages, oldestOrdinal, projectId, services]);
 
   const send = useCallback(
