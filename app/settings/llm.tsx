@@ -6,6 +6,7 @@ import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, useColorSche
 import { useServices } from '@/container';
 
 import { inlineColor } from '@/domain/palette';
+import { errorMessage } from '@/domain/result';
 import { useI18n } from '@/hooks/use-i18n';
 
 /**
@@ -27,11 +28,17 @@ export default function LlmSettingsScreen() {
   const [loading, setLoading] = useState(true);
 
   const reload = useCallback(async () => {
-    const config = await services.settings.getLlmConfig();
-    setEndpoint(config.endpoint ?? '');
-    setModel(config.model ?? '');
-    setHasApiKey(config.hasApiKey);
-    setLoading(false);
+    try {
+      const config = await services.settings.getLlmConfig();
+      setEndpoint(config.endpoint ?? '');
+      setModel(config.model ?? '');
+      setHasApiKey(config.hasApiKey);
+    } catch (error) {
+      // issue #296：读取失败也要复位 loading，不能永远停在转圈
+      setNotice(errorMessage(error));
+    } finally {
+      setLoading(false);
+    }
   }, [services]);
 
   useEffect(() => {
@@ -44,10 +51,15 @@ export default function LlmSettingsScreen() {
         setNotice(t('settings.endpointRequired'));
         return;
       }
-      await services.settings.saveLlmConfig({ endpoint, model, apiKey });
-      setApiKey(''); // 不回显密钥
-      await reload();
-      setNotice(t('settings.saved'));
+      try {
+        await services.settings.saveLlmConfig({ endpoint, model, apiKey });
+        setApiKey(''); // 不回显密钥
+        await reload();
+        setNotice(t('settings.saved'));
+      } catch (error) {
+        // issue #296：写库/写密钥抛错必须可见，不能从 void IIFE 泄漏未处理拒绝
+        setNotice(errorMessage(error));
+      }
     })();
   }, [endpoint, model, apiKey, reload, services, t]);
 

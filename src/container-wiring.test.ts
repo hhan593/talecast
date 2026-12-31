@@ -467,4 +467,11 @@ describe('组合根与 UI 接线守卫（B8）', () => {
     expect(assistant).toMatch(/const reloadLatest = useCallback\(async \(\) => \{\s*try \{[\s\S]{0,200}?\} catch \(error\) \{[\s\S]{0,140}?setError\(errorMessage\(error\)\);/);
     expect(assistant).toMatch(/const loadEarlier = useCallback\(async \(\) => \{[\s\S]{0,200}?try \{[\s\S]{0,420}?\} catch \(error\) \{[\s\S]{0,140}?setError\(errorMessage\(error\)\);/);
   });
+
+  it('LLM 配置页读取/保存失败必须落提示态且 loading 必复位（issue #296）', async () => {
+    const page = await readSource('app/settings/llm.tsx');
+    expect((page.match(/catch \(error\) \{/g) ?? []).length).toBe(2);
+    expect(page).toContain('setNotice(errorMessage(error));');
+    expect(page).toMatch(/finally \{\s*setLoading\(false\);/);
+  });
 });
