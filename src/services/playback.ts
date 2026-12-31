@@ -629,7 +629,7 @@ export function createPlaybackService(deps: PlaybackDeps) {
       const filePath = await ensureItemFilePath(item, expectedEpoch, SEEK_WAIT_MS);
       if (expectedEpoch !== playbackEpoch) return ok(null);
       if (!filePath) {
-        // 跳段失败也要可见（A4）：hook 级 error 无人消费，只有 state.error 会经 toast 透出
+        // 跳段失败也要可见（A4 / #266）：调用方把 Result 交 toastOnFailure，state.error 也经页面 toast 透出
         const failure = errError('seekNotReady');
         const message = failure.ok ? '' : failure.error.message;
         setState({ error: message });

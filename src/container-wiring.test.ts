@@ -187,4 +187,19 @@ describe('组合根与 UI 接线守卫（B8）', () => {
       expect(source, file).not.toMatch(placeholder);
     }
   });
+
+  it('播放写操作失败必须可达用户：无无人消费的 hook error，调用点透 Result（issue #266）', async () => {
+    const hook = await readSource('src/hooks/use-playback.ts');
+    const hookCode = hook.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    // hook 级 error 已删除：不得再写 setError，也不得有 error 状态对外暴露
+    expect(hookCode).not.toMatch(/\bsetError\(/);
+    expect(hookCode).not.toMatch(/useState<string \| null>/);
+    expect(hookCode).not.toMatch(/\berror\b\s*[,}]/);
+    const workbench = await readSource('app/project/[id]/index.tsx');
+    expect(workbench).toContain('void playback.setRate(next).then(toastOnFailure)');
+    expect(workbench).toContain('playback.seekToChapterOffset(current.chapter.id, offset).then(toastOnFailure)');
+    const session = await readSource('src/hooks/use-listening-session.ts');
+    expect(session).toMatch(/const result =[\s\S]{0,300}?await playback\.setSleepTimer\(/);
+    expect(session).toMatch(/if \(!result\.ok\) options\.onToast\(result\.error\.message\)/);
+  });
 });

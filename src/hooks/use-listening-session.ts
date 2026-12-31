@@ -99,12 +99,13 @@ export function useListeningSession(projectId: string, options: ListeningSession
       playback.cancelSleepTimer();
       return;
     }
-    if (next === 'chapter' || next === 'segment') {
-      await playback.setSleepTimer(next);
-      return;
-    }
-    await playback.setSleepTimer('minutes', next === 'm15' ? 15 : next === 'm30' ? 30 : 60);
-  }, [sleepModeKey, playback]);
+    // issue #266：定时器设置失败过去被丢弃（hook 级 error 无人消费）——经既有 onToast 通道透出
+    const result =
+      next === 'chapter' || next === 'segment'
+        ? await playback.setSleepTimer(next)
+        : await playback.setSleepTimer('minutes', next === 'm15' ? 15 : next === 'm30' ? 30 : 60);
+    if (!result.ok) options.onToast(result.error.message);
+  }, [sleepModeKey, playback, options]);
 
   return {
     playback,
