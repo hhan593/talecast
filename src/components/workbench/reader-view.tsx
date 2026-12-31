@@ -1428,7 +1428,7 @@ export function ReaderView(props: ReaderViewProps) {
         className={`mt-2 flex-row items-center justify-between rounded-xl px-3 py-2.5 ${theme.bg}`}
         onPress={() => setVoicePickerOpen(true)}
       >
-        <Text className="text-xs text-muted">{t('reader.narratorVoice')}</Text>
+        <Text className={`text-xs ${theme.muted}`}>{t('reader.narratorVoice')}</Text>
         <View className="flex-1 flex-row items-center justify-end gap-1">
           <Text className={`text-xs ${theme.text}`} numberOfLines={1}>
             {props.narratorVoiceName ?? t('characters.unbound')}
@@ -1436,7 +1436,7 @@ export function ReaderView(props: ReaderViewProps) {
           <Ionicons name="chevron-forward" size={12} color={theme.mutedHex} />
         </View>
       </Pressable>
-      <Text className="mt-1 text-[10px] text-faint">{t('reader.voiceApplyHint')}</Text>
+      <Text className={`mt-1 text-[10px] ${theme.muted}`}>{t('reader.voiceApplyHint')}</Text>
     </View>
   );
 

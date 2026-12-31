@@ -71,4 +71,15 @@ describe('组合根与 UI 接线守卫（B8）', () => {
     const i18n = await readSource('src/i18n/index.ts');
     expect(i18n).toContain("'reader.waitingSegment'");
   });
+
+  it('阅读器正文/面板只用阅读主题 token，不混用跟随系统明暗的全局语义色（issue #238 / #248）', async () => {
+    const view = await readSource('src/components/workbench/reader-view.tsx');
+    // 注释可以提"不再用 dark:"，只检查代码本体
+    const code = view.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    // 阅读器底色由 theme.bg / theme.surface 决定，全局语义色跟随系统明暗会错配
+    // （系统浅色 + 护眼/纯白主题时 text-faint 压面板底对比度不足 2.1）。
+    const forbidden = /\b(?:text|bg|border)-(?:ink|muted|faint|line|card|raised|paper)(?:-[a-z]+)?\b/g;
+    expect(code.match(forbidden) ?? []).toEqual([]);
+    expect(code).not.toMatch(/\bdark:/);
+  });
 });
