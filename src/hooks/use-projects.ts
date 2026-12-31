@@ -27,7 +27,11 @@ export function useProjects() {
         commandId: services.newCommandId(),
         title,
       });
-      if (!result.ok) setError(result.error.message);
+      if (!result.ok) {
+        setError(result.error.message);
+        return result; // issue #254：失败不刷新——refresh 成功路径会 setError(null) 擦掉错误
+      }
+      setError(null);
       await refresh();
       return result;
     },
@@ -37,7 +41,11 @@ export function useProjects() {
   const deleteProject = useCallback(
     async (projectId: string) => {
       const result = await services.projects.deleteProject({ projectId });
-      if (!result.ok) setError(result.error.message);
+      if (!result.ok) {
+        setError(result.error.message);
+        return result; // issue #254：失败不刷新（同 createProject）
+      }
+      setError(null);
       await refresh();
       return result;
     },
@@ -47,8 +55,14 @@ export function useProjects() {
 
   const updateTags = useCallback(
     async (projectId: string, tags: string[]) => {
-      await services.projects.updateTags(projectId, tags);
+      const result = await services.projects.updateTags(projectId, tags);
+      if (!result.ok) {
+        setError(result.error.message);
+        return result;
+      }
+      setError(null);
       await refresh();
+      return result;
     },
     [refresh, services],
   );

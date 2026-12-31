@@ -46,9 +46,13 @@ export function useCharacters(projectId: string) {
     () =>
       run(async () => {
         const result = await services.voices.refreshVoices();
-        if (!result.ok) setError(result.error.message);
-        else setError(null);
+        if (!result.ok) {
+          setError(result.error.message);
+          return result; // issue #254：失败不刷新——refresh 成功路径会把刚写的错误擦掉
+        }
+        setError(null);
         await refresh();
+        return result;
       }),
     [refresh, run, services],
   );
@@ -60,8 +64,11 @@ export function useCharacters(projectId: string) {
           commandId: services.newCommandId(),
           projectId,
         });
-        if (!result.ok) setError(result.error.message);
-        else setError(null);
+        if (!result.ok) {
+          setError(result.error.message);
+          return result; // issue #254：失败不刷新（同 refreshVoices）
+        }
+        setError(null);
         await refresh();
         return result;
       }),
