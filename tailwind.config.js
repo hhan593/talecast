@@ -18,7 +18,9 @@ module.exports = {
         faint: { DEFAULT: '#B3A992', night: '#8A8173' },
         line: { DEFAULT: '#E6DECE', night: '#332C22' },
         accent: { DEFAULT: '#B5442D', deep: '#8F3018', night: '#D4633F', soft: '#F3E2DB', nightsoft: '#3A2A20' },
-        gold: { DEFAULT: '#A98B4F', night: '#C9A96A' },
+        // issue #286：gold 原值 #A98B4F 配白字仅 3.23:1（AA 需 4.5），加深深调 #86692F（白字 5.15:1，对 paper 4.58）
+        // 并补 deep 供按压态（6.95:1）；night 保留给暗底点缀，白字压 #C9A96A 仅 2.24 不可当按钮底
+        gold: { DEFAULT: '#86692F', deep: '#6E5626', night: '#C9A96A' },
         // issue #270：补 ok-night（暗底 6.74–7.45；ok 原值仅 2.76–3.05）
         ok: { DEFAULT: '#4A6B3F', night: '#86B072', soft: '#E7EFE4', nightsoft: '#25301F' },
         danger: { DEFAULT: '#B5442D', night: '#D4633F', soft: '#F6E3DC', nightsoft: '#3A2118' },

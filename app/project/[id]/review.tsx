@@ -91,7 +91,7 @@ export default function ReviewModal() {
           ) : null}
           {proposal.status === 'adopted' ? (
             <Pressable
-              className="flex-1 items-center rounded-xl bg-gold py-2.5 active:bg-amber-600"
+              className="flex-1 items-center rounded-xl bg-gold py-2.5 active:bg-gold-deep"
               disabled={proposal.busy}
               onPress={() => {
                 Alert.alert(t('review.revert'), t('review.revertConfirm'), [
