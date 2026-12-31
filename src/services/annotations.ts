@@ -69,8 +69,14 @@ export function createAnnotationsService(deps: AnnotationsDeps) {
       });
     },
 
-    async removeAnnotation(annotationId: string): Promise<void> {
-      await deps.annotationRepository.remove(annotationId);
+    async removeAnnotation(annotationId: string): Promise<Result<null>> {
+      try {
+        await deps.annotationRepository.remove(annotationId);
+        return ok(null);
+      } catch (error) {
+        // issue #288：仓储抛错收敛为 Result——调用方与页面才能 toast 透出
+        return errError('annotationRemoveFailed', { reason: errorMessage(error) });
+      }
     },
 
     async setNote(annotationId: string, note: string): Promise<Result<null>> {

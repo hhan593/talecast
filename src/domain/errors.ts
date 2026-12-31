@@ -261,6 +261,16 @@ export const ERRORS = {
   },
   noSource: { code: 'invalid', zh: '书籍还没有导入来源', en: 'No text source imported for this book' },
   queryEmpty: { code: 'invalid', zh: '搜索词不能为空', en: 'Search query is empty' },
+  annotationRemoveFailed: {
+    code: 'storage',
+    zh: (p: Record<string, string>) => `删除标注失败：${p.reason}`,
+    en: (p: Record<string, string>) => `Could not delete the annotation: ${p.reason}`,
+  },
+  bookmarkRemoveFailed: {
+    code: 'storage',
+    zh: (p: Record<string, string>) => `删除书签失败：${p.reason}`,
+    en: (p: Record<string, string>) => `Could not delete the bookmark: ${p.reason}`,
+  },
   // ---- 角色 / 绑定（characters / bindings）----
   noChapters: { code: 'invalid', zh: '还没有章节', en: 'No chapters yet' },
   characterMissing: { code: 'not_found', zh: '角色不存在', en: 'Character not found' },

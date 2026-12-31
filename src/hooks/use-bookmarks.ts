@@ -34,8 +34,11 @@ export function useBookmarks(projectId: string) {
 
   const remove = useCallback(
     async (bookmarkId: string) => {
-      await services.bookmarks.removeBookmark(bookmarkId);
+      // issue #288：removeBookmark 的 Result 此前被丢弃——失败时保留列表并透给调用方 toast
+      const result = await services.bookmarks.removeBookmark(bookmarkId);
+      if (!result.ok) return result;
       await refresh();
+      return result;
     },
     [refresh, services],
   );
