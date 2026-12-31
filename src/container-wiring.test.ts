@@ -279,4 +279,16 @@ describe('组合根与 UI 接线守卫（B8）', () => {
     // 反向：禁止把原文全书偏移直接和展示偏移相减
     expect(workbench).not.toMatch(/current\.chapter\.endOffset - currentOffset/);
   });
+
+  it('工作台三个视图分支都必须挂载 Toast（issue #276）', async () => {
+    const workbench = await readSource('app/project/[id]/index.tsx');
+    // 助手视图早退分支曾漏挂 Toast：playback.state.error 被 clearError 清空前无处展示
+    const assistantBranch = workbench.slice(workbench.indexOf("if (view === 'assistant')"));
+    const branchEnd = assistantBranch.indexOf('// ------------------------------------------------------------------ 目录视图');
+    expect(branchEnd).toBeGreaterThan(0);
+    expect(assistantBranch.slice(0, branchEnd)).toContain('<Toast message={toastMsg}');
+    // 阅读器 + 目录 + 助手 = 三处 Toast 挂载
+    const toasts = workbench.match(/<Toast message=\{toastMsg\}/g) ?? [];
+    expect(toasts.length).toBe(3);
+  });
 });
