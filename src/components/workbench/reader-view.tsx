@@ -1041,7 +1041,8 @@ export function ReaderView(props: ReaderViewProps) {
             <Ionicons
               name={extraRow === 'spacing' ? 'chevron-down' : 'chevron-forward'}
               size={12}
-              color={extraRow === 'spacing' ? theme.actionHex : theme.mutedHex}
+              // issue #242：展开时底色是 theme.action，图标必须取与文字同色的 actionTextHex
+              color={extraRow === 'spacing' ? theme.actionTextHex : theme.mutedHex}
             />
           </Pressable>
         </View>
@@ -1311,7 +1312,7 @@ export function ReaderView(props: ReaderViewProps) {
             className={`flex-row items-center gap-1.5 rounded-xl px-4 py-2 ${theme.action}`}
             onPress={() => props.onPause()}
           >
-            <Ionicons name="pause" size={14} color={theme.actionHex} />
+            <Ionicons name="pause" size={14} color={theme.actionTextHex} />
             <Text className={`text-[11px] ${theme.actionText}`}>{t('reader.pause')}</Text>
           </Pressable>
         ) : waitingHere ? (
@@ -1325,7 +1326,7 @@ export function ReaderView(props: ReaderViewProps) {
             className={`flex-row items-center gap-1.5 rounded-xl px-4 py-2 ${theme.action}`}
             onPress={() => props.onResume()}
           >
-            <Ionicons name="play" size={14} color={theme.actionHex} />
+            <Ionicons name="play" size={14} color={theme.actionTextHex} />
             <Text className={`text-[11px] ${theme.actionText}`}>{t('reader.resume')}</Text>
           </Pressable>
         ) : (
@@ -1334,7 +1335,7 @@ export function ReaderView(props: ReaderViewProps) {
             className={`flex-row items-center gap-1.5 rounded-xl px-4 py-2 ${theme.action}`}
             onPress={() => props.onPlayChapter()}
           >
-            <Ionicons name="play" size={14} color={theme.actionHex} />
+            <Ionicons name="play" size={14} color={theme.actionTextHex} />
             <Text className={`text-[11px] ${theme.actionText}`}>{t('reader.playChapter')}</Text>
           </Pressable>
         )}

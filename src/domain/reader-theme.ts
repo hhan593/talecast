@@ -25,6 +25,8 @@ export interface ReaderThemeTokens {
   action: string;
   /** 主行动按钮文字 */
   actionText: string;
+  /** 主行动按钮文字原始色值（按钮内图标着色用，类名无法表达；issue #242） */
+  actionTextHex: string;
   /** 强调（朗读段高亮底） */
   highlightBg: string;
   /** 强调高亮底的原始色值（嵌套 Text 内联样式用，类名无法表达） */
@@ -49,6 +51,7 @@ export const READER_THEMES: Record<ReaderThemeKey, ReaderThemeTokens & { label: 
     border: 'border-[#E6DECE]',
     action: 'bg-[#B5442D]',
     actionText: 'text-[#FDFBF5]',
+    actionTextHex: '#FDFBF5',
     highlightBg: 'bg-[#F3E2DB]',
     highlightBgHex: '#F3E2DB',
     accent: 'text-[#B5442D]',
@@ -66,6 +69,7 @@ export const READER_THEMES: Record<ReaderThemeKey, ReaderThemeTokens & { label: 
     border: 'border-[#ABCFB4]',
     action: 'bg-[#3E6B4C]',
     actionText: 'text-[#DDEFD4]',
+    actionTextHex: '#DDEFD4',
     highlightBg: 'bg-[#B4D9BF]',
     highlightBgHex: '#B4D9BF',
     accent: 'text-[#3E6B4C]',
@@ -83,6 +87,7 @@ export const READER_THEMES: Record<ReaderThemeKey, ReaderThemeTokens & { label: 
     border: 'border-[#E5E7EB]',
     action: 'bg-[#B5442D]',
     actionText: 'text-white',
+    actionTextHex: '#FFFFFF',
     highlightBg: 'bg-[#F3E2DB]',
     highlightBgHex: '#F3E2DB',
     accent: 'text-[#B5442D]',
@@ -100,6 +105,7 @@ export const READER_THEMES: Record<ReaderThemeKey, ReaderThemeTokens & { label: 
     border: 'border-[#262C38]',
     action: 'bg-[#D9A441]',
     actionText: 'text-[#10131B]',
+    actionTextHex: '#10131B',
     highlightBg: 'bg-[#3A3446]',
     highlightBgHex: '#3A3446',
     accent: 'text-[#D9A441]',
