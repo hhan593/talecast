@@ -269,4 +269,14 @@ describe('组合根与 UI 接线守卫（B8）', () => {
     expect(hook).not.toMatch(/^\s*await services\.export\.share\(result\.value\.uri\);/m);
     expect(hook).not.toMatch(/if \(result\.ok\) await services\.playback\.playStandalone\(/);
   });
+
+  it('本章剩余时长必须用展示坐标换算章末（issue #274）', async () => {
+    const workbench = await readSource('app/project/[id]/index.tsx');
+    // 正例：endOffset 经 offsetMap.toDisplay 后才能和展示偏移 currentOffset 相减
+    expect(workbench).toMatch(
+      /const remaining = Math\.max\(0, current\.offsetMap\.toDisplay\(current\.chapter\.endOffset\) - currentOffset\);/,
+    );
+    // 反向：禁止把原文全书偏移直接和展示偏移相减
+    expect(workbench).not.toMatch(/current\.chapter\.endOffset - currentOffset/);
+  });
 });

@@ -540,7 +540,9 @@ export default function ProjectWorkbenchScreen() {
   const [currentOffset, setCurrentOffset] = useState(0);
   const chapterEta = useMemo(() => {
     if (!current) return null;
-    const remaining = Math.max(0, current.chapter.endOffset - currentOffset);
+    // issue #274：chapter.endOffset 是原文全书偏移，currentOffset 是展示偏移——
+    // 必须经 offsetMap.toDisplay 换算（#200 把 offsetMap 升格为全书映射后此处漏改）
+    const remaining = Math.max(0, current.offsetMap.toDisplay(current.chapter.endOffset) - currentOffset);
     if (remaining === 0) return null;
     const listening = playback.state.chapterId === current.chapter.id && playback.state.status === 'playing';
     const minutes = listening
