@@ -105,6 +105,7 @@ export class SqliteProjectRepository implements ProjectRepository {
       this.db.runSync('DELETE FROM annotations WHERE project_id = ?', projectId);
       this.db.runSync('DELETE FROM settings WHERE key = ?', `audio-done:${projectId}`);
       this.db.runSync('DELETE FROM settings WHERE key = ?', `cover:${projectId}`);
+      this.db.runSync('DELETE FROM settings WHERE key = ?', `dialogue-voices:${projectId}`);
       this.db.runSync('DELETE FROM settings WHERE key LIKE ?', `speaker-attribution:${projectId}:%`);
       this.db.runSync('DELETE FROM chapter_edits WHERE project_id = ?', projectId);
       this.db.runSync('DELETE FROM split_proposals WHERE project_id = ?', projectId);
