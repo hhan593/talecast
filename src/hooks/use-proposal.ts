@@ -30,16 +30,21 @@ export function useProposal(
   }, [onRevision]);
 
   const reload = useCallback(async () => {
-    const found = await services.libraryQuery.getProposal(proposalId);
-    setRecord(found);
-    // issue #256：payloadJson 是落库字符串，脏值不再抛异常白屏；解析失败给错误条
-    const parsed = found ? parseChapterDrafts(found.payloadJson) : [];
-    if (parsed === null) {
-      setDrafts([]);
-      setError(errorText('proposalCorrupt'));
-      return;
+    try {
+      const found = await services.libraryQuery.getProposal(proposalId);
+      setRecord(found);
+      // issue #256：payloadJson 是落库字符串，脏值不再抛异常白屏；解析失败给错误条
+      const parsed = found ? parseChapterDrafts(found.payloadJson) : [];
+      if (parsed === null) {
+        setDrafts([]);
+        setError(errorText('proposalCorrupt'));
+        return;
+      }
+      setDrafts(parsed);
+    } catch (error) {
+      // issue #310：getProposal 仓储抛错时不能从挂载/聚焦的 void reload() 泄漏未处理拒绝
+      setError(errorMessage(error));
     }
-    setDrafts(parsed);
   }, [proposalId, services]);
 
   useEffect(() => {
