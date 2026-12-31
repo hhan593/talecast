@@ -2,6 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native';
 
+import { Toast } from '@/components/toast';
 import { VoicePickerSheet } from '@/components/voice-picker-sheet';
 import { ActionSheet, type ActionSheetItem } from '@/components/action-sheet';
 import { EditDialog } from '@/components/edit-dialog';
@@ -34,6 +35,8 @@ export default function CharacterDetailScreen() {
   const [renameVisible, setRenameVisible] = useState(false);
   // 语速/音量直选弹层（issue #135）：替代单向循环按钮
   const [paramSheet, setParamSheet] = useState<'rate' | 'volume' | null>(null);
+  // issue #258：音色试听失败此前静默（generation.error 无人渲染）
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const character = characters.characters?.find((c) => c.id === params.characterId) ?? null;
   const binding = character ? characters.bindingFor(character.id) : null;
@@ -157,10 +160,14 @@ export default function CharacterDetailScreen() {
         onRefresh={() => void characters.refreshVoices()}
         selectedVoiceId={binding?.voiceId ?? null}
         onPreview={(voice) =>
-          void generation.previewVoice(voice.voiceId, {
-            title: t('voices.previewTitle', { voice: voice.name }),
-            artist: project?.title,
-          })}
+          void generation
+            .previewVoice(voice.voiceId, {
+              title: t('voices.previewTitle', { voice: voice.name }),
+              artist: project?.title,
+            })
+            .then((result) => {
+              if (result && !result.ok) setToastMsg(result.error.message);
+            })}
         previewingVoiceId={generation.previewingVoiceId}
         onSelect={(voice) => void characters.bindCharacter(character.id, voice.voiceId)}
         onClose={() => setPickerVisible(false)}
@@ -197,6 +204,7 @@ export default function CharacterDetailScreen() {
         onConfirm={(value) => void characters.rename(character.id, value)}
         onClose={() => setRenameVisible(false)}
       />
+      <Toast message={toastMsg} onDone={() => setToastMsg(null)} />
     </View>
   );
 }

@@ -20,6 +20,7 @@ import { SideDrawer } from '@/components/side-drawer';
 import { SmoothProgressBar } from '@/components/workbench/progress-bar';
 import { ReaderView, type HighlightRange, type ReaderBookmark } from '@/components/workbench/reader-view';
 import { Toast } from '@/components/toast';
+import type { Result } from '@/domain/result';
 import type { OffsetMap } from '@/domain/replacement';
 import { useAnnotations } from '@/hooks/use-annotations';
 import { useAssistant } from '@/hooks/use-assistant';
@@ -97,6 +98,10 @@ export default function ProjectWorkbenchScreen() {
     setToastMsg(message);
     playback.clearError();
   }, [playback.state.error, playback.clearError]);
+  // issue #258：generation / characters 的失败此前 void 丢弃且错误字段无人渲染——统一 toast 透出
+  const toastOnFailure = useCallback((result: Result<unknown> | undefined) => {
+    if (result && !result.ok) setToastMsg(result.error.message);
+  }, []);
   const [chapterMenu, setChapterMenu] = useState<Chapter | null>(null);
   const [chapterEditMenu, setChapterEditMenu] = useState<Chapter | null>(null);
   // 已生成章节表（issue #130）：任务 done 时落一次设置键，目录行据此显示状态点
@@ -394,7 +399,7 @@ export default function ProjectWorkbenchScreen() {
           icon: 'play-outline',
           // A10：试听同样带锁屏元数据（章节名 + 书名），通勤锁屏可辨内容
           onPress: () =>
-            void generation.preview(chapterMenu.id, { title: chapterMenu.title, artist: project?.title }),
+            void generation.preview(chapterMenu.id, { title: chapterMenu.title, artist: project?.title }).then(toastOnFailure),
         },
         { key: 'generate', label: t('workbench.generateChapter'), icon: 'sparkles-outline', onPress: () => void startGenerationAlert(chapterMenu.id) },
         { key: 'edit', label: t('workbench.actionEdit'), icon: 'create-outline', onPress: () => setChapterEditMenu(chapterMenu) },
@@ -815,19 +820,23 @@ export default function ProjectWorkbenchScreen() {
         narratorVoiceId={bookVoices.narratorBinding?.voiceId ?? null}
         voices={bookVoices.voices}
         voicesRefreshing={bookVoices.busy}
-        onRefreshVoices={() => void bookVoices.refreshVoices()}
-        onPickNarratorVoice={(voiceId) => void bookVoices.bindNarrator(voiceId).then((result) => {
-          if (result?.ok) {
+        onRefreshVoices={() => void bookVoices.refreshVoices().then(toastOnFailure)}
+        onPickNarratorVoice={(voiceId) =>
+          void bookVoices.bindNarrator(voiceId).then((result) => {
+            if (!result?.ok) {
+              toastOnFailure(result);
+              return;
+            }
             void generation.start(current.chapter.id).then((gen) => {
               if (gen?.ok) setToastMsg(t('workbench.generateStarted'));
+              else toastOnFailure(gen);
             });
-          }
-        })}
+          })}
         onPreviewVoice={(voiceId) =>
           void generation.previewVoice(voiceId, {
             title: t('voices.previewTitle', { voice: bookVoices.voiceName(voiceId) ?? voiceId }),
             artist: project?.title,
-          })}
+          }).then(toastOnFailure)}
         previewingVoiceId={generation.previewingVoiceId}
         onPlayChapter={() => playWithAlert(current.chapter.id)}
       />
@@ -960,7 +969,7 @@ export default function ProjectWorkbenchScreen() {
               <Pressable accessibilityRole="button"
                 className="rounded-lg bg-gold px-3 py-1.5"
                 disabled={generation.busy}
-                onPress={() => void generation.retry(generation.progress!.jobId)}
+                onPress={() => void generation.retry(generation.progress!.jobId).then(toastOnFailure)}
               >
                 <Text className="text-xs font-semibold text-white">{t('workbench.retryMissing')}</Text>
               </Pressable>
@@ -969,7 +978,7 @@ export default function ProjectWorkbenchScreen() {
               <Pressable accessibilityRole="button"
                 className="rounded-lg bg-raised px-3 py-1.5 dark:bg-raised-night"
                 disabled={generation.busy}
-                onPress={() => void generation.exportChapter(generation.progress!.chapterId)}
+                onPress={() => void generation.exportChapter(generation.progress!.chapterId).then(toastOnFailure)}
               >
                 <Text className="text-xs text-ink dark:text-ink-night">{t('workbench.exportMp3')}</Text>
               </Pressable>
@@ -977,7 +986,7 @@ export default function ProjectWorkbenchScreen() {
             {generation.progress.status === 'running' || generation.progress.status === 'pending' ? (
               <Pressable accessibilityRole="button"
                 className="rounded-lg bg-raised px-3 py-1.5 dark:bg-card-night"
-                onPress={() => void generation.cancel(generation.progress!.jobId)}
+                onPress={() => void generation.cancel(generation.progress!.jobId).then(toastOnFailure)}
               >
                 <Text className="text-xs text-ink dark:text-ink-night">{t('common.cancel')}</Text>
               </Pressable>

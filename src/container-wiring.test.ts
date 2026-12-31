@@ -118,4 +118,24 @@ describe('组合根与 UI 接线守卫（B8）', () => {
       expect(code, path).toContain('parseChapterDrafts(');
     }
   });
+
+  it('generation / characters 写操作失败必须给反馈，不得 void 丢弃（issue #258）', async () => {
+    const workbench = await readSource('app/project/[id]/index.tsx');
+    // 试听首段 / 重试 / 导出 / 取消 / 音色刷新 / 旁白绑定：失败走 toastOnFailure（Result 透出）
+    expect(workbench).toContain('const toastOnFailure = useCallback(');
+    expect(workbench).toContain('.preview(chapterMenu.id, { title: chapterMenu.title, artist: project?.title }).then(toastOnFailure)');
+    expect(workbench).toContain('generation.retry(generation.progress!.jobId).then(toastOnFailure)');
+    expect(workbench).toContain('generation.exportChapter(generation.progress!.chapterId).then(toastOnFailure)');
+    expect(workbench).toContain('generation.cancel(generation.progress!.jobId).then(toastOnFailure)');
+    expect(workbench).toContain('bookVoices.refreshVoices().then(toastOnFailure)');
+    expect(workbench).toContain('generation.previewVoice(voiceId, {');
+    expect(workbench).toContain('}).then(toastOnFailure)');
+    for (const path of ['app/project/[id]/characters/index.tsx', 'app/project/[id]/characters/[characterId].tsx']) {
+      const page = await readSource(path);
+      expect(page, path).toMatch(
+        /previewVoice\(voice\.voiceId,[\s\S]{0,200}?\.then\(\(result\) => \{[\s\S]{0,120}?setToastMsg\(result\.error\.message\)/,
+      );
+      expect(page, path).toContain('<Toast message={toastMsg}');
+    }
+  });
 });
