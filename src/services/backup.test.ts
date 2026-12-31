@@ -275,3 +275,37 @@ describe('v0.20.3 备份补标注与书签回填（issue #79）', () => {
     expect(result.value.restoredBookmarks).toBe(0);
   });
 });
+
+describe('备份导入异常收敛（issue #298）', () => {
+  it('写设置抛错 → 返回 importBackupFailed 并带原因，不再拒绝 Promise', async () => {
+    class ThrowingSettingsRepository extends FakeSettingsRepository {
+      override async set(_key: string, _value: string): Promise<void> {
+        throw new Error('disk full');
+      }
+    }
+    const s = setup({ settingsRepository: new ThrowingSettingsRepository() });
+    const bytes = new TextEncoder().encode(
+      JSON.stringify({ version: 1, settings: { 'reader-theme': 'night' } }),
+    );
+    const result = await s.service.importBackup(bytes);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.code).toBe('storage');
+    expect(result.error.message).toContain('备份恢复失败');
+    expect(result.error.message).toContain('disk full');
+  });
+
+  it('选取备份文件抛错 → 返回 importBackupFailed（不拒绝 Promise）', async () => {
+    const s = setup({
+      pickBackupFile: async () => {
+        throw new Error('permission denied');
+      },
+    });
+    const result = await s.service.importFromPicker();
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.code).toBe('storage');
+    expect(result.error.message).toContain('备份恢复失败');
+    expect(result.error.message).toContain('permission denied');
+  });
+});

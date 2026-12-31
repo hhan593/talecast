@@ -430,6 +430,11 @@ export const ERRORS = {
     en: 'Backup version not supported — upgrade the app first',
   },
   missingSettings: { code: 'invalid', zh: '备份缺少设置项', en: 'Backup is missing settings' },
+  importBackupFailed: {
+    code: 'storage',
+    zh: (p: Record<string, string>) => `备份恢复失败：${p.reason}`,
+    en: (p: Record<string, string>) => `Could not restore the backup: ${p.reason}`,
+  },
   importUnsupported: { code: 'invalid', zh: '当前环境不支持导入', en: 'Import is not supported here' },
   // ---- 播放（playback）----
   noAudioSegments: { code: 'invalid', zh: '本章没有可用音频段', en: 'No usable audio segments for this chapter' },

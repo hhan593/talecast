@@ -148,103 +148,114 @@ export function createBackupService(deps: BackupDeps) {
       if (typeof data.settings !== 'object' || data.settings === null) {
         return errError('missingSettings');
       }
-      const entries = Object.entries(data.settings as Record<string, unknown>).filter(
-        ([key, value]) => typeof value === 'string' && !key.startsWith('llm-'),
-      );
-      for (const [key, value] of entries) {
-        await deps.settingsRepository.set(key, value as string);
-      }
-
-      const summary: ImportSummary = {
-        restoredSettings: entries.length,
-        restoredBookmarks: 0,
-        restoredAnnotations: 0,
-        skippedAnnotations: 0,
-      };
-
-      // 书签恢复：项目与章节都在才回填；add 的 UNIQUE 语义天然去重
-      if (Array.isArray(data.bookmarks)) {
-        for (const raw of data.bookmarks) {
-          const b = raw as Partial<Parameters<typeof deps.bookmarkRepository.add>[0]> & {
-            projectId?: string;
-            chapterId?: string;
-          };
-          if (
-            typeof b.projectId !== 'string' ||
-            typeof b.chapterId !== 'string' ||
-            typeof b.charOffset !== 'number' ||
-            typeof b.excerpt !== 'string'
-          ) {
-            continue;
-          }
-          const chapters = await deps.libraryRepository.listChapters(b.projectId);
-          if (!chapters.some((c) => c.id === b.chapterId)) continue;
-          const id =
-            typeof b.id === 'string' && b.id.length > 0
-              ? b.id
-              : `bk-${b.projectId}-${b.chapterId}-${b.charOffset}`;
-          const result = await deps.bookmarkRepository.add({
-            id,
-            projectId: b.projectId,
-            chapterId: b.chapterId,
-            charOffset: b.charOffset,
-            excerpt: b.excerpt,
-            createdAt: typeof b.createdAt === 'number' ? b.createdAt : Date.now(),
-          });
-          if (result === 'added') summary.restoredBookmarks += 1;
+      try {
+        const entries = Object.entries(data.settings as Record<string, unknown>).filter(
+          ([key, value]) => typeof value === 'string' && !key.startsWith('llm-'),
+        );
+        for (const [key, value] of entries) {
+          await deps.settingsRepository.set(key, value as string);
         }
-      }
 
-      // 标注恢复（issue #79）：同 id 幂等；项目/章节对不上则跳过计数
-      if (Array.isArray(data.annotations)) {
-        for (const raw of data.annotations) {
-          const a = raw as Partial<Parameters<typeof deps.annotationRepository.insert>[0]>;
-          if (
-            typeof a.id !== 'string' ||
-            typeof a.projectId !== 'string' ||
-            typeof a.chapterId !== 'string' ||
-            typeof a.startOffset !== 'number' ||
-            typeof a.endOffset !== 'number'
-          ) {
-            summary.skippedAnnotations += 1;
-            continue;
+        const summary: ImportSummary = {
+          restoredSettings: entries.length,
+          restoredBookmarks: 0,
+          restoredAnnotations: 0,
+          skippedAnnotations: 0,
+        };
+
+        // 书签恢复：项目与章节都在才回填；add 的 UNIQUE 语义天然去重
+        if (Array.isArray(data.bookmarks)) {
+          for (const raw of data.bookmarks) {
+            const b = raw as Partial<Parameters<typeof deps.bookmarkRepository.add>[0]> & {
+              projectId?: string;
+              chapterId?: string;
+            };
+            if (
+              typeof b.projectId !== 'string' ||
+              typeof b.chapterId !== 'string' ||
+              typeof b.charOffset !== 'number' ||
+              typeof b.excerpt !== 'string'
+            ) {
+              continue;
+            }
+            const chapters = await deps.libraryRepository.listChapters(b.projectId);
+            if (!chapters.some((c) => c.id === b.chapterId)) continue;
+            const id =
+              typeof b.id === 'string' && b.id.length > 0
+                ? b.id
+                : `bk-${b.projectId}-${b.chapterId}-${b.charOffset}`;
+            const result = await deps.bookmarkRepository.add({
+              id,
+              projectId: b.projectId,
+              chapterId: b.chapterId,
+              charOffset: b.charOffset,
+              excerpt: b.excerpt,
+              createdAt: typeof b.createdAt === 'number' ? b.createdAt : Date.now(),
+            });
+            if (result === 'added') summary.restoredBookmarks += 1;
           }
-          const project = await deps.projectRepository.get(a.projectId);
-          if (!project) {
-            summary.skippedAnnotations += 1;
-            continue;
-          }
-          const chapters = await deps.libraryRepository.listChapters(a.projectId);
-          if (!chapters.some((c) => c.id === a.chapterId)) {
-            summary.skippedAnnotations += 1;
-            continue;
-          }
-          const existing = await deps.annotationRepository.list(a.projectId);
-          if (existing.some((e) => e.id === a.id)) {
-            continue; // 重复导入同一备份：同 id 幂等跳过
-          }
-          await deps.annotationRepository.insert({
-            id: a.id,
-            projectId: a.projectId,
-            chapterId: a.chapterId,
-            startOffset: a.startOffset,
-            endOffset: a.endOffset,
-            kind: a.kind ?? 'underline',
-            note: typeof a.note === 'string' ? a.note : '',
-            createdAt: typeof a.createdAt === 'number' ? a.createdAt : Date.now(),
-            updatedAt: typeof a.updatedAt === 'number' ? a.updatedAt : Date.now(),
-          });
-          summary.restoredAnnotations += 1;
         }
-      }
 
-      return ok(summary);
+        // 标注恢复（issue #79）：同 id 幂等；项目/章节对不上则跳过计数
+        if (Array.isArray(data.annotations)) {
+          for (const raw of data.annotations) {
+            const a = raw as Partial<Parameters<typeof deps.annotationRepository.insert>[0]>;
+            if (
+              typeof a.id !== 'string' ||
+              typeof a.projectId !== 'string' ||
+              typeof a.chapterId !== 'string' ||
+              typeof a.startOffset !== 'number' ||
+              typeof a.endOffset !== 'number'
+            ) {
+              summary.skippedAnnotations += 1;
+              continue;
+            }
+            const project = await deps.projectRepository.get(a.projectId);
+            if (!project) {
+              summary.skippedAnnotations += 1;
+              continue;
+            }
+            const chapters = await deps.libraryRepository.listChapters(a.projectId);
+            if (!chapters.some((c) => c.id === a.chapterId)) {
+              summary.skippedAnnotations += 1;
+              continue;
+            }
+            const existing = await deps.annotationRepository.list(a.projectId);
+            if (existing.some((e) => e.id === a.id)) {
+              continue; // 重复导入同一备份：同 id 幂等跳过
+            }
+            await deps.annotationRepository.insert({
+              id: a.id,
+              projectId: a.projectId,
+              chapterId: a.chapterId,
+              startOffset: a.startOffset,
+              endOffset: a.endOffset,
+              kind: a.kind ?? 'underline',
+              note: typeof a.note === 'string' ? a.note : '',
+              createdAt: typeof a.createdAt === 'number' ? a.createdAt : Date.now(),
+              updatedAt: typeof a.updatedAt === 'number' ? a.updatedAt : Date.now(),
+            });
+            summary.restoredAnnotations += 1;
+          }
+        }
+
+        return ok(summary);
+      } catch (error) {
+        // issue #298：写设置/回填书签标注抛错也要收敛为 Result，不能从 void 调用点泄漏未处理拒绝
+        return errError('importBackupFailed', { reason: errorMessage(error) });
+      }
     },
 
     /** 从系统文件选取备份并恢复（未注入 picker 时返回明确错误） */
     async importFromPicker(): Promise<Result<ImportSummary>> {
       if (!deps.pickBackupFile) return errError('importUnsupported');
-      const picked = await deps.pickBackupFile();
+      let picked: { name: string; bytes: Uint8Array } | null;
+      try {
+        picked = await deps.pickBackupFile();
+      } catch (error) {
+        // issue #298：文件选择/读取异常（readAsStringAsync 拒绝）收敛为 Result
+        return errError('importBackupFailed', { reason: errorMessage(error) });
+      }
       if (!picked) {
         return ok({ restoredSettings: 0, restoredBookmarks: 0, restoredAnnotations: 0, skippedAnnotations: 0 });
       }
