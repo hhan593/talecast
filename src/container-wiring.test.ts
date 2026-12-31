@@ -474,4 +474,11 @@ describe('组合根与 UI 接线守卫（B8）', () => {
     expect(page).toContain('setNotice(errorMessage(error));');
     expect(page).toMatch(/finally \{\s*setLoading\(false\);/);
   });
+
+  it('备份导入失败必须收敛为 Result（issue #298）', async () => {
+    const backup = await readSource('src/services/backup.ts');
+    expect((backup.match(/errError\('importBackupFailed', \{ reason: errorMessage\(error\) \}\)/g) ?? []).length).toBe(2);
+    const errors = await readSource('src/domain/errors.ts');
+    expect(errors).toContain('importBackupFailed:');
+  });
 });
