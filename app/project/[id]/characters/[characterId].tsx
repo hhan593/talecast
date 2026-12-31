@@ -141,7 +141,10 @@ export default function CharacterDetailScreen() {
                   text: t('common.delete'),
                   style: 'destructive',
                   onPress: () => {
-                    void characters.remove(character.id).then(() => router.back());
+                    // issue #262：失败留在原页（错误条展示原因），成功才返回
+                    void characters.remove(character.id).then((result) => {
+                      if (result?.ok) router.back();
+                    });
                   },
                 },
               ])
