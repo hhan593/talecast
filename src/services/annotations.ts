@@ -22,6 +22,8 @@ export interface AnnotationsDeps {
   projectRepository: ProjectRepository;
   sourceFileStore: SourceFileStore;
   receiptStore: ReceiptStore;
+  /** 系统分享（issue #268）：由组合根注入，缺省时导出分享给 shareUnsupported */
+  share?: (file: { name: string; content: string; mimeType: string }) => Promise<void>;
 }
 
 export interface AddAnnotationCommand extends Command {
@@ -113,6 +115,26 @@ export function createAnnotationsService(deps: AnnotationsDeps) {
         return ok({ markdown, count: items.length });
       } catch (error) {
         return errError('exportFailed', { reason: errorMessage(error) });
+      }
+    },
+
+    /**
+     * 导出并调起系统分享（issue #268）：与 backup.exportAndShare 同口径——
+     * 导出失败原样返回、分享抛异常收敛为 shareFailed，页面只需按 Result 提示。
+     */
+    async exportMarkdownAndShare(projectId: string, fileBaseName: string): Promise<Result<{ count: number }>> {
+      const exported = await this.exportMarkdown(projectId);
+      if (!exported.ok) return exported;
+      if (!deps.share) return errError('shareUnsupported');
+      try {
+        await deps.share({
+          name: `${fileBaseName.slice(0, 20)}-notes.md`,
+          content: exported.value.markdown,
+          mimeType: 'text/markdown',
+        });
+        return ok({ count: exported.value.count });
+      } catch (error) {
+        return errError('shareFailed', { reason: errorMessage(error) });
       }
     },
   };
