@@ -37,6 +37,10 @@ export function useCharacters(projectId: string) {
     setBusy(true);
     try {
       return await action();
+    } catch (error) {
+      // issue #292：服务/仓储抛错时错误条必须更新；调用方本来就按 result?.ok 判空
+      setError(errorMessage(error));
+      return undefined;
     } finally {
       setBusy(false);
     }

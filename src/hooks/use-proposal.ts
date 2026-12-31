@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '@/container';
-import { errorText } from '@/domain/result';
+import { err, errorMessage, errorText } from '@/domain/result';
 import { parseChapterDrafts, type ChapterDraft, type ProposalStatus } from '@/domain/split';
 import type { SplitProposalRecord } from '@/domain/ports';
 import type { Project } from '@/domain/types';
@@ -72,6 +72,11 @@ export function useProposal(
       }
       await reload();
       return result;
+    } catch (error) {
+      // issue #292：采用/撤销服务抛错时错误条必须更新，不能从 void 调用点泄漏未处理拒绝
+      const message = errorMessage(error);
+      setError(message);
+      return err('unknown', message);
     } finally {
       setBusy(false);
     }
@@ -95,6 +100,11 @@ export function useProposal(
       }
       await reload();
       return result;
+    } catch (error) {
+      // issue #292：同 adopt
+      const message = errorMessage(error);
+      setError(message);
+      return err('unknown', message);
     } finally {
       setBusy(false);
     }

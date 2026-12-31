@@ -442,4 +442,21 @@ describe('组合根与 UI 接线守卫（B8）', () => {
     expect(hook).toMatch(/\} catch \(error\) \{[\s\S]{0,200}?setError\(errorMessage\(error\)\);/);
     expect(hook).toContain('if (guardRef.current.isCurrent(token))');
   });
+
+  it('数据入口 hook 的异步脚手架必须 catch 服务抛错并落错误态（issue #292）', async () => {
+    const library = await readSource('src/hooks/use-library.ts');
+    // run + runCommand 两处都要把抛错收敛为错误条
+    expect(library).toMatch(/catch \(error\) \{[\s\S]{0,200}?const message = errorMessage\(error\);\s*setError\(message\);\s*return err\('unknown', message\);/);
+    expect((library.match(/return err\('unknown', message\);/g) ?? []).length).toBe(2);
+    const generation = await readSource('src/hooks/use-generation.ts');
+    // runGuarded + exportChapter
+    expect((generation.match(/return err\('unknown', message\);/g) ?? []).length).toBe(2);
+    const characters = await readSource('src/hooks/use-characters.ts');
+    expect(characters).toMatch(/catch \(error\) \{[\s\S]{0,200}?setError\(errorMessage\(error\)\);\s*return undefined;/);
+    const proposal = await readSource('src/hooks/use-proposal.ts');
+    // adopt + undo
+    expect((proposal.match(/return err\('unknown', message\);/g) ?? []).length).toBe(2);
+    const assistant = await readSource('src/hooks/use-assistant.ts');
+    expect(assistant).toMatch(/catch \(error\) \{[\s\S]{0,200}?setError\(message\);\s*return err\('unknown', message\);/);
+  });
 });

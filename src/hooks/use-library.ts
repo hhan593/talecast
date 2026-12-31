@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '@/container';
-import { errorMessage, type Result } from '@/domain/result';
+import { errorMessage, err, type Result } from '@/domain/result';
 import type { Chapter, Project, SourceInfo } from '@/domain/types';
 
 /**
@@ -69,6 +69,11 @@ export function useLibrary(projectId: string, revision: number, onRevision?: (pr
         if (result.error.code === 'conflict') await recover();
       } else setError(null);
       return result;
+    } catch (error) {
+      // issue #292：服务/仓储抛错也要落到 error 条，不能从 void 调用点泄漏未处理拒绝
+      const message = errorMessage(error);
+      setError(message);
+      return err('unknown', message);
     } finally {
       setBusy(false);
     }
@@ -80,10 +85,17 @@ export function useLibrary(projectId: string, revision: number, onRevision?: (pr
       command: (commandId: string, expectedRevision: number) => Promise<Result<T>>,
       options?: { refresh?: boolean },
     ) => {
-      const result = await run(() => command(services.newCommandId(), revisionRef.current));
-      if (result.ok) await syncRevision();
-      if (result.ok && options?.refresh !== false) await refresh();
-      return result;
+      try {
+        const result = await run(() => command(services.newCommandId(), revisionRef.current));
+        if (result.ok) await syncRevision();
+        if (result.ok && options?.refresh !== false) await refresh();
+        return result;
+      } catch (error) {
+        // issue #292：写入成功后 syncRevision/refresh 抛错同样要可见，不能拒绝后无人接
+        const message = errorMessage(error);
+        setError(message);
+        return err('unknown', message);
+      }
     },
     [refresh, run, services, syncRevision],
   );
