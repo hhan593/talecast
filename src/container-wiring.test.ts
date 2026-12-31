@@ -255,4 +255,18 @@ describe('组合根与 UI 接线守卫（B8）', () => {
     }
     expect(offenders).toEqual([]);
   });
+
+  it('useGeneration 复合操作的两段都必须检查 Result（issue #272）', async () => {
+    const hook = await readSource('src/hooks/use-generation.ts');
+    // 导出：share 失败要 setError 并返回 share 的 Result，不能直接丢弃
+    expect(hook).toMatch(/const shared = await services\.export\.share\(result\.value\.uri\);/);
+    expect(hook).toMatch(/if \(!shared\.ok\) \{[\s\S]{0,120}?setError\(shared\.error\.message\);/);
+    // 试听：起播失败要 setError 并返回 playStandalone 的 Result
+    const played = hook.match(/const played = await services\.playback\.playStandalone\(result\.value\.filePath, meta\);/g) ?? [];
+    expect(played.length).toBe(2);
+    expect(hook).toMatch(/if \(!played\.ok\) \{[\s\S]{0,120}?setError\(played\.error\.message\);/);
+    // 反向：不得再有丢弃第二步结果的旧写法
+    expect(hook).not.toMatch(/^\s*await services\.export\.share\(result\.value\.uri\);/m);
+    expect(hook).not.toMatch(/if \(result\.ok\) await services\.playback\.playStandalone\(/);
+  });
 });

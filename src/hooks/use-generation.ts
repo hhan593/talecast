@@ -116,7 +116,12 @@ export function useGeneration(projectId: string) {
           setError(result.error.message);
           return result;
         }
-        await services.export.share(result.value.uri);
+        // issue #272：分享是第二步，失败不能丢——否则调用方拿到 ok:true 以为导出成功
+        const shared = await services.export.share(result.value.uri);
+        if (!shared.ok) {
+          setError(shared.error.message);
+          return shared;
+        }
         return result;
       } finally {
         setBusy(false);
@@ -130,7 +135,14 @@ export function useGeneration(projectId: string) {
       // 试听统一走全局播放服务（独占音频设备，避免与整章播放叠音）
       runGuarded(async () => {
         const result = await services.generation.previewSegment({ projectId, chapterId });
-        if (result.ok) await services.playback.playStandalone(result.value.filePath, meta);
+        if (result.ok) {
+          // issue #272：合成功但起播失败（Web / 播放器占用）必须不是 ok
+          const played = await services.playback.playStandalone(result.value.filePath, meta);
+          if (!played.ok) {
+            setError(played.error.message);
+            return played;
+          }
+        }
         return result;
       }),
     [projectId, runGuarded, services],
@@ -143,7 +155,14 @@ export function useGeneration(projectId: string) {
       runGuarded(async () => {
         setPreviewingVoiceId(voiceId);
         const result = await services.generation.previewVoiceSample({ voiceId });
-        if (result.ok) await services.playback.playStandalone(result.value.filePath, meta);
+        if (result.ok) {
+          // issue #272：同 preview，起播失败透出
+          const played = await services.playback.playStandalone(result.value.filePath, meta);
+          if (!played.ok) {
+            setError(played.error.message);
+            return played;
+          }
+        }
         return result;
       }).finally(() => setPreviewingVoiceId((current) => (current === voiceId ? null : current))),
     [runGuarded, services],
