@@ -7,6 +7,7 @@ import { EditDialog } from '@/components/edit-dialog';
 import { VoicePickerSheet } from '@/components/voice-picker-sheet';
 import { characterProfileText } from '@/domain/character';
 import { defaultVoiceLabel } from '@/domain/edge-voices';
+import { prosodyLabelFromJson, prosodyLevel } from '@/domain/prosody';
 import { useCharacters } from '@/hooks/use-characters';
 import { useGeneration } from '@/hooks/use-generation';
 import { useI18n } from '@/hooks/use-i18n';
@@ -17,13 +18,10 @@ type Translate = (key: StringKey) => string;
 
 const RATE_CYCLE = ['-20%', '+0%', '+20%'];
 const VOL_CYCLE = ['-20%', '+0%', '+20%'];
-const currentRate = (json: string) => (JSON.parse(json || '{}').rate as string | undefined) ?? '+0%';
-const currentVolume = (json: string) => (JSON.parse(json || '{}').volume as string | undefined) ?? '+0%';
 // 直选弹层（issue #135）：按钮文案显示当前值，点开 ActionSheet 直接选目标档——不再单向循环盲猜
-const rateLabel = (json: string, t: Translate) =>
-  ({ '-20%': t('characters.rateSlow'), '+0%': t('characters.rateNormal'), '+20%': t('characters.rateFast') }[currentRate(json)] ?? t('characters.rateNormal'));
-const volumeLabel = (json: string, t: Translate) =>
-  ({ '-20%': t('characters.volumeSoft'), '+0%': t('characters.volumeNormal'), '+20%': t('characters.volumeLoud') }[currentVolume(json)] ?? t('characters.volumeNormal'));
+// issue #250：JSON 解析与档位文案统一走 domain/prosody（安全解析，脏值不再抛异常白屏）
+const rateLabel = (json: string, t: Translate) => prosodyLabelFromJson(json, 'rate', t);
+const volumeLabel = (json: string, t: Translate) => prosodyLabelFromJson(json, 'volume', t);
 
 export default function CharactersScreen() {
   const params = useLocalSearchParams<{ id: string }>();
@@ -226,14 +224,14 @@ export default function CharactersScreen() {
                 key: value,
                 label:
                   ({ '-20%': t('characters.rateSlow'), '+0%': t('characters.rateNormal'), '+20%': t('characters.rateFast') } as Record<string, string>)[value] ?? value,
-                selected: currentRate(characters.narratorBinding?.providerParamsJson ?? '') === value,
+                selected: prosodyLevel(characters.narratorBinding?.providerParamsJson ?? '', 'rate') === value,
                 onPress: () => void characters.updateParams('narrator', { rate: value }),
               }))
             : VOL_CYCLE.map((value) => ({
                 key: value,
                 label:
                   ({ '-20%': t('characters.volumeSoft'), '+0%': t('characters.volumeNormal'), '+20%': t('characters.volumeLoud') } as Record<string, string>)[value] ?? value,
-                selected: currentVolume(characters.narratorBinding?.providerParamsJson ?? '') === value,
+                selected: prosodyLevel(characters.narratorBinding?.providerParamsJson ?? '', 'volume') === value,
                 onPress: () => void characters.updateParams('narrator', { volume: value }),
               }))
         }
