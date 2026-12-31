@@ -38,19 +38,23 @@ export default function ReviewModal() {
   const [excerpts, setExcerpts] = useState<Record<number, string>>({});
   useEffect(() => {
     void (async () => {
-      const chapters = await services.libraryQuery.listChapters(projectId);
-      for (const draft of proposal.drafts) {
-        if (excerpts[draft.startOffset] !== undefined) continue;
-        const host = chapters.find((c) => draft.startOffset >= c.startOffset && draft.startOffset < c.endOffset);
-        if (!host) continue;
-        let chapterText = sliceCacheRef.current.get(host.id);
-        if (chapterText === undefined) {
-          const slice = await services.libraryQuery.readChapterSlice(projectId, host.id);
-          chapterText = slice?.chapterText ?? '';
-          sliceCacheRef.current.set(host.id, chapterText);
+      try {
+        const chapters = await services.libraryQuery.listChapters(projectId);
+        for (const draft of proposal.drafts) {
+          if (excerpts[draft.startOffset] !== undefined) continue;
+          const host = chapters.find((c) => draft.startOffset >= c.startOffset && draft.startOffset < c.endOffset);
+          if (!host) continue;
+          let chapterText = sliceCacheRef.current.get(host.id);
+          if (chapterText === undefined) {
+            const slice = await services.libraryQuery.readChapterSlice(projectId, host.id);
+            chapterText = slice?.chapterText ?? '';
+            sliceCacheRef.current.set(host.id, chapterText);
+          }
+          const relative = draft.startOffset - host.startOffset;
+          setExcerpts((prev) => ({ ...prev, [draft.startOffset]: chapterText.slice(relative, relative + 60) }));
         }
-        const relative = draft.startOffset - host.startOffset;
-        setExcerpts((prev) => ({ ...prev, [draft.startOffset]: chapterText.slice(relative, relative + 60) }));
+      } catch {
+        // issue #302：源文本读取失败时停止补预览即可（采用/撤销不受影响），不能从 void IIFE 泄漏未处理拒绝
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- excerpts 自身在补齐时更新，不能进依赖
