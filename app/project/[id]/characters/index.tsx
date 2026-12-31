@@ -4,6 +4,7 @@ import { ActivityIndicator, Alert, FlatList, Pressable, Text, View } from 'react
 
 import { ActionSheet, type ActionSheetItem } from '@/components/action-sheet';
 import { EditDialog } from '@/components/edit-dialog';
+import { Toast } from '@/components/toast';
 import { VoicePickerSheet } from '@/components/voice-picker-sheet';
 import { characterProfileText } from '@/domain/character';
 import { defaultVoiceLabel } from '@/domain/edge-voices';
@@ -34,6 +35,8 @@ export default function CharactersScreen() {
   const [renameTarget, setRenameTarget] = useState<{ id: string; name: string } | null>(null);
   // 语速/音量直选弹层（issue #135）：替代单向循环按钮
   const [paramSheet, setParamSheet] = useState<'rate' | 'volume' | null>(null);
+  // issue #258：音色试听失败此前 void 丢弃且 generation.error 无人渲染——统一 toast 透出
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   if (characters.characters === null) {
     return (
@@ -182,10 +185,14 @@ export default function CharactersScreen() {
               : null
         }
         onPreview={(voice) =>
-          void generation.previewVoice(voice.voiceId, {
-            title: t('voices.previewTitle', { voice: voice.name }),
-            artist: project?.title,
-          })}
+          void generation
+            .previewVoice(voice.voiceId, {
+              title: t('voices.previewTitle', { voice: voice.name }),
+              artist: project?.title,
+            })
+            .then((result) => {
+              if (result && !result.ok) setToastMsg(result.error.message);
+            })}
         previewingVoiceId={generation.previewingVoiceId}
         onSelect={(voice) => {
           if (pickerTarget === 'narrator') {
@@ -247,6 +254,7 @@ export default function CharactersScreen() {
         }}
         onClose={() => setRenameTarget(null)}
       />
+      <Toast message={toastMsg} onDone={() => setToastMsg(null)} />
     </View>
   );
 }
