@@ -872,3 +872,66 @@ describe('issue #28/#37 渐弱竞态与状态清理', () => {
     expect(s.audioPlayer.loaded.at(-1)).toBe(segments[2].filePath);
   });
 });
+
+describe('issue #282：pause / resume 失败必须透出 Result', () => {
+  class ThrowingAudioPlayer extends FakeAudioPlayer {
+    public throwOnPause = false;
+    public throwOnPlay = false;
+    override async pause(): Promise<void> {
+      if (this.throwOnPause) throw new Error('后台播放模块初始化失败');
+      await super.pause();
+    }
+    override async play(): Promise<void> {
+      if (this.throwOnPlay) throw new Error('Web 预览不支持播放');
+      await super.play();
+    }
+  }
+
+  it('pause() 成功：返回 ok 且状态进入 paused', async () => {
+    const s = await setupWithGeneratedChapter();
+    await s.playback.playChapter('p1', s.chapters[0].id);
+    const paused = await s.playback.pause();
+    expect(paused.ok).toBe(true);
+    expect(s.playback.getState().status).toBe('paused');
+  });
+
+  it('pause() 播放器抛错：返回失败 Result、状态保持 playing（不误标暂停）', async () => {
+    const player = new ThrowingAudioPlayer();
+    const s = await setupWithGeneratedChapter(player);
+    const played = await s.playback.playChapter('p1', s.chapters[0].id);
+    expect(played.ok).toBe(true);
+    player.throwOnPause = true;
+    const paused = await s.playback.pause();
+    expect(paused.ok).toBe(false);
+    if (!paused.ok) {
+      expect(paused.error.message).toContain('暂停失败');
+      expect(paused.error.message).toContain('后台播放模块初始化失败');
+    }
+    // 失败不得改写状态：UI 按钮语义仍为「播放中」
+    expect(s.playback.getState().status).toBe('playing');
+  });
+
+  it('resume() 播放器抛错：返回失败 Result、状态保持 paused', async () => {
+    const player = new ThrowingAudioPlayer();
+    const s = await setupWithGeneratedChapter(player);
+    await s.playback.playChapter('p1', s.chapters[0].id);
+    await s.playback.pause();
+    player.throwOnPlay = true;
+    const resumed = await s.playback.resume();
+    expect(resumed.ok).toBe(false);
+    if (!resumed.ok) {
+      expect(resumed.error.message).toContain('继续播放失败');
+      expect(resumed.error.message).toContain('Web 预览不支持播放');
+    }
+    expect(s.playback.getState().status).toBe('paused');
+  });
+
+  it('resume() 成功：返回 ok 且状态回到 playing', async () => {
+    const s = await setupWithGeneratedChapter();
+    await s.playback.playChapter('p1', s.chapters[0].id);
+    await s.playback.pause();
+    const resumed = await s.playback.resume();
+    expect(resumed.ok).toBe(true);
+    expect(s.playback.getState().status).toBe('playing');
+  });
+});
