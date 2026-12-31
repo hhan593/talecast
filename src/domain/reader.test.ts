@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { nextTheme, isReaderThemeKey, READER_THEMES, THEME_CYCLE } from './reader-theme';
-import { paginateText, paragraphIndexAtScrollY, paragraphIndexForOffset, resolveReaderTarget } from './reader';
+import { pageChunkSlice, paginateText, paragraphIndexAtScrollY, paragraphIndexForOffset, resolveReaderTarget } from './reader';
 
 describe('reader theme', () => {
   it('主题循环：四套主题顺序循环', () => {
@@ -156,5 +156,70 @@ describe('resolveReaderTarget（issue #206）', () => {
       offset: 1000,
       jump: true,
     });
+  });
+});
+
+describe('pageChunkSlice（issue #228）', () => {
+  const base = 5000;
+
+  it('首页：页/段同为全书偏移，减基址后与章内切片一致', () => {
+    const page = { startOffset: base, endOffset: base + 12 };
+    const para = { startOffset: base, endOffset: base + 10 };
+    expect(pageChunkSlice(base, page, para)).toEqual({ from: 0, to: 10 });
+  });
+
+  it('第 2 页起：减的是章节基址而不是页起始偏移，正文不重复章首', () => {
+    const chapterText = 'AAAAAAAAAA\nBBBBBBBBBB\nCCCCCCCCCC';
+    // 每段 10 字 + 换行，页 = 每段一页
+    const para = { startOffset: base + 11, endOffset: base + 21 };
+    const page = { startOffset: base + 11, endOffset: base + 22 };
+    const slice = pageChunkSlice(base, page, para);
+    expect(slice).toEqual({ from: 11, to: 21 });
+    expect(chapterText.slice(slice!.from, slice!.to)).toBe('BBBBBBBBBB');
+  });
+
+  it('跨页段：只取页内交集，区间为章内局部偏移', () => {
+    const para = { startOffset: base + 10, endOffset: base + 30 };
+    const page = { startOffset: base + 18, endOffset: base + 40 };
+    expect(pageChunkSlice(base, page, para)).toEqual({ from: 18, to: 30 });
+  });
+
+  it('页与段无交集返回 null，且不因基址为负/页非零错位', () => {
+    const page = { startOffset: base + 100, endOffset: base + 150 };
+    const para = { startOffset: base, endOffset: base + 50 };
+    expect(pageChunkSlice(base, page, para)).toBeNull();
+  });
+
+  it('分页结果每页切片均落在章内文本范围，且第 2 页起不重复首页正文', () => {
+    const text = Array.from({ length: 6 }, (_, i) => `第${i}段${'字'.repeat(20)}`).join('\n');
+    const metrics = { charsPerLine: 10, linesPerPage: 3 };
+    const pages = paginateText(text, base, metrics);
+    // 每段 23 字 = 3 视觉行，每页 3 行 → 每页恰好一段
+    expect(pages.length).toBe(6);
+    const paragraphs = text.split('\n').map((line, i) => {
+      const cursor = text.indexOf(line, 0);
+      return { text: line, startOffset: base + cursor, endOffset: base + cursor + line.length };
+    });
+    const pageTexts = pages.map((page) =>
+      paragraphs
+        .map((para) => {
+          const slice = pageChunkSlice(base, page, para);
+          return slice ? text.slice(slice.from, slice.to) : '';
+        })
+        .join(''),
+    );
+    expect(pageTexts[0]).toBe(paragraphs[0].text);
+    expect(pageTexts[1]).toBe(paragraphs[1].text);
+    expect(new Set(pageTexts).size).toBe(6);
+    for (const [i, page] of pages.entries()) {
+      for (const para of paragraphs) {
+        const slice = pageChunkSlice(base, page, para);
+        if (slice) {
+          expect(slice.from).toBeGreaterThanOrEqual(0);
+          expect(slice.to).toBeLessThanOrEqual(text.length);
+        }
+      }
+      void i;
+    }
   });
 });

@@ -155,6 +155,22 @@ export function paginateText(text: string, baseOffset: number, metrics: PageMetr
   return pages;
 }
 
+/**
+ * 页 ∩ 段 → 章内切片区间（issue #228）。页/段偏移都是全书偏移，chapterText 是
+ * 章内局部字符串（index 0 = chapterBaseOffset），切片必须两边同减章节基址——
+ * 之前用 `s - page.startOffset` 只在首页成立，第 2 页起正文重复章首。
+ */
+export function pageChunkSlice(
+  chapterBaseOffset: number,
+  page: Pick<ReaderPage, 'startOffset' | 'endOffset'>,
+  para: { startOffset: number; endOffset: number },
+): { from: number; to: number } | null {
+  const s = Math.max(para.startOffset, page.startOffset);
+  const e = Math.min(para.endOffset, page.endOffset);
+  if (s >= e) return null;
+  return { from: s - chapterBaseOffset, to: e - chapterBaseOffset };
+}
+
 /** 偏移 → 页索引（最后一个 startOffset ≤ offset 的页；越界回落首页） */
 export function pageForOffset(pages: ReaderPage[], offset: number): number {
   let index = 0;

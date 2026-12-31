@@ -26,6 +26,7 @@ import {
   LINE_SPACINGS,
   MARGINS,
   PARAGRAPH_SPACINGS,
+  pageChunkSlice,
   pageForOffset,
   paginateText,
   paragraphIndexAtScrollY,
@@ -754,12 +755,13 @@ export function ReaderView(props: ReaderViewProps) {
   const chunksForPage = (page: ReaderPage): PageChunk[] => {
     const chunks: PageChunk[] = [];
     for (const para of props.paragraphs) {
+      // issue #228：chapterText 是章内局部字符串，页/段是全书偏移，必须同减章节基址
+      const slice = pageChunkSlice(props.chapterBaseOffset, page, para);
+      if (!slice) continue;
       const s = Math.max(para.startOffset, page.startOffset);
-      const e = Math.min(para.endOffset, page.endOffset);
-      if (s >= e) continue;
       chunks.push({
         key: `${para.startOffset}-${s}`,
-        text: props.chapterText.slice(s - page.startOffset, e - page.startOffset),
+        text: props.chapterText.slice(slice.from, slice.to),
         localStart: s - page.startOffset,
         isStart: s === para.startOffset,
         isLast: false,
