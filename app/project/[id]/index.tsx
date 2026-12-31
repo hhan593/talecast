@@ -903,31 +903,36 @@ export default function ProjectWorkbenchScreen() {
   // ------------------------------------------------------------------ 助手视图
   if (view === 'assistant') {
     return (
-      <AssistantView
-        messages={assistant.messages}
-        streaming={assistant.streaming}
-        streamText={assistant.streamText}
-        error={assistant.error}
-        hasEarlier={assistant.hasEarlier}
-        input={assistantInput}
-        scope={assistant.scope}
-        chapters={chapters.map((c) => ({ id: c.id, title: c.title, startOffset: c.startOffset, endOffset: c.endOffset }))}
-        selection={longPressRange}
-        onScopeChange={assistant.setScope}
-        onBack={() => setView('chapters')}
-        onLoadEarlier={() => void assistant.loadEarlier()}
-        onInputChange={setAssistantInput}
-        onSend={(text) => {
-          setAssistantInput('');
-          void assistant.send(text);
-        }}
-        onOpenProposal={(proposalId) =>
-          router.push({
-            pathname: '/project/[id]/review',
-            params: { id: projectId, proposalId },
-          })
-        }
-      />
+      <View className="flex-1">
+        <AssistantView
+          messages={assistant.messages}
+          streaming={assistant.streaming}
+          streamText={assistant.streamText}
+          error={assistant.error}
+          hasEarlier={assistant.hasEarlier}
+          input={assistantInput}
+          scope={assistant.scope}
+          chapters={chapters.map((c) => ({ id: c.id, title: c.title, startOffset: c.startOffset, endOffset: c.endOffset }))}
+          selection={longPressRange}
+          onScopeChange={assistant.setScope}
+          onBack={() => setView('chapters')}
+          onLoadEarlier={() => void assistant.loadEarlier()}
+          onInputChange={setAssistantInput}
+          onSend={(text) => {
+            setAssistantInput('');
+            void assistant.send(text);
+          }}
+          onOpenProposal={(proposalId) =>
+            router.push({
+              pathname: '/project/[id]/review',
+              params: { id: projectId, proposalId },
+            })
+          }
+        />
+        {/* issue #276：助手视图此前未挂 Toast——playback.state.error 订阅会 setToastMsg 后立刻 clearError，
+            消息无处展示且状态被清空（永久丢失）；后台任务完成 toast 也延后到离开助手才补播 */}
+        <Toast message={toastMsg} onDone={() => setToastMsg(null)} />
+      </View>
     );
   }
 
