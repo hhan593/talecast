@@ -45,7 +45,7 @@ export default function ProjectWorkbenchScreen() {
   const params = useLocalSearchParams<{ id: string }>();
   const projectId = params.id;
   const colorScheme = useColorScheme();
-  const { project, loading, notFound, refresh: refreshProject, apply: applyProject } = useProject(projectId);
+  const { project, loading, notFound, error: projectError, refresh: refreshProject, apply: applyProject } = useProject(projectId);
   const services = useServices();
   const { t } = useI18n();
   const library = useLibrary(projectId, project?.revision ?? -1, applyProject);
@@ -622,7 +622,9 @@ export default function ProjectWorkbenchScreen() {
   if (notFound || !project) {
     return (
       <View className="flex-1 items-center justify-center gap-3 bg-paper dark:bg-paper-night">
-        <Text className="text-base text-ink dark:text-ink-night">{t('workbench.missingBook')}</Text>
+        <Text className="text-base text-ink dark:text-ink-night">
+          {projectError ?? t('workbench.missingBook')}
+        </Text>
         <Pressable accessibilityRole="button" className="rounded-xl bg-accent px-4 py-2" onPress={() => router.back()}>
           <Text className="font-semibold text-white">{t('workbench.backToShelf')}</Text>
         </Pressable>
