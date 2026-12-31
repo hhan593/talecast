@@ -21,7 +21,7 @@ import { SideDrawer } from '@/components/side-drawer';
 import { SmoothProgressBar } from '@/components/workbench/progress-bar';
 import { ReaderView, type HighlightRange, type ReaderBookmark } from '@/components/workbench/reader-view';
 import { Toast } from '@/components/toast';
-import type { Result } from '@/domain/result';
+import { errorMessage, type Result } from '@/domain/result';
 import type { OffsetMap } from '@/domain/replacement';
 import { useAnnotations } from '@/hooks/use-annotations';
 import { useAssistant } from '@/hooks/use-assistant';
@@ -235,9 +235,17 @@ export default function ProjectWorkbenchScreen() {
           previous.offsetMap.toSource(previous.charOffset),
         );
       }
-      const result = await services.reading.getChapterText(projectId, chapterId);
+      let result: Awaited<ReturnType<typeof services.reading.getChapterText>>;
+      try {
+        result = await services.reading.getChapterText(projectId, chapterId);
+      } catch (error) {
+        // issue #284：源文件缺失等读取异常会 throw——调用点全是 void openChapter(...)，不接就成未处理拒绝
+        setToastMsg(errorMessage(error));
+        return;
+      }
       if (!result.ok) {
-        library.setError(result.error.message);
+        // issue #284：library.error 只在目录视图渲染——阅读器内跳章/书签失败必须走三视图均挂载的 Toast（#276）
+        toastOnFailure(result);
         return;
       }
       setCurrent({
@@ -272,7 +280,7 @@ export default function ProjectWorkbenchScreen() {
       };
       setView('reader');
     },
-    [projectId, services, library],
+    [projectId, services, toastOnFailure],
   );
   openChapterRef.current = openChapter;
 
