@@ -363,4 +363,49 @@ describe('组合根与 UI 接线守卫（B8）', () => {
     expect(body).toContain('[projectId, services, toastOnFailure]');
     expect(body).not.toMatch(/\[projectId, services, library\]/);
   });
+
+  it('金色按钮对比度达 AA，按压态走 gold-deep 而非 amber-600（issue #286）', async () => {
+    const { createRequire } = await import('node:module');
+    const require = createRequire(import.meta.url);
+    const tailwind = require(join(root, 'tailwind.config.js')) as {
+      theme: { extend: { colors: Record<string, Record<string, string>> } };
+    };
+    const gold = tailwind.theme.extend.colors.gold;
+    expect(gold.DEFAULT).toBe('#86692F');
+    expect(gold.deep).toBe('#6E5626');
+    expect(gold.night).toBe('#C9A96A');
+    const luminance = (hex: string): number => {
+      const channels = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+      const linear = channels.map((c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)));
+      return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+    };
+    const contrast = (a: string, b: string): number => {
+      const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+      return (hi + 0.05) / (lo + 0.05);
+    };
+    // 白字压 gold / gold.deep 必须 ≥ 4.5（WCAG AA 小字）
+    expect(contrast(gold.DEFAULT, '#FFFFFF')).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(gold.deep, '#FFFFFF')).toBeGreaterThanOrEqual(4.5);
+    // 三处 bg-gold 按钮仍在，按压态回退到 gold-deep
+    const review = await readSource('app/project/[id]/review.tsx');
+    expect(review).toContain('bg-gold py-2.5 active:bg-gold-deep');
+    const workbench = await readSource('app/project/[id]/index.tsx');
+    expect(workbench).toContain('rounded-lg bg-gold px-3 py-1.5');
+    const assistant = await readSource('src/components/workbench/assistant-view.tsx');
+    expect(assistant).toContain('bg-gold px-3 py-1.5');
+    // 反向：app / components 中不得再用 amber-600 当按压态（白字 3.19:1）
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const full = join(dir, name);
+        if (statSync(full).isDirectory()) walk(full);
+        else if (/\.tsx$/.test(name) && !name.endsWith('.test.tsx')) files.push(full);
+      }
+    };
+    walk(join(root, 'app'));
+    walk(join(root, 'src/components'));
+    for (const file of files) {
+      expect(readFileSync(file, 'utf-8'), file).not.toContain('amber-600');
+    }
+  });
 });
